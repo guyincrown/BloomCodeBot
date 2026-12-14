@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 
 import discord
 from discord.ui import (
-    ActionRow, Button, Container, Label, LayoutView, Modal, Select, Separator, TextDisplay, TextInput,
+    ActionRow, Button, Container, Label, LayoutView, Modal, Select, TextDisplay, TextInput,
 )
 
 from .checks import send_log
 from .security import redact_sensitive
+
 
 
 INFO_SECTIONS = {
@@ -101,16 +103,20 @@ PANEL_SECTIONS = {
 }
 
 
+def compact_display(content: str) -> TextDisplay:
+    """Build a dense Components V2 text block without accidental blank-line gaps."""
+    normalized = re.sub(r"\n[ \t]*\n+", "\n", str(content)).strip()
+    return TextDisplay(normalized)
+
+
 def v2_view(title: str, body: str, *, footer: str | None = None, timeout=180) -> LayoutView:
     view = LayoutView(timeout=timeout)
     header = f"# {title}\n"
-    footer_text = f"\n\n-# {footer}" if footer else ""
+    footer_text = f"\n-# {footer}" if footer else ""
     available = max(0, 3900 - len(header) - len(footer_text))
     if len(body) > available:
         body = body[:max(0, available - 24)].rstrip() + "\n\n[Content truncated]"
-    items = [TextDisplay(header + body)]
-    if footer:
-        items.extend([Separator(), TextDisplay(f"-# {footer}")])
+    items = [compact_display(header + body + footer_text)]
     view.add_item(Container(*items))
     return view
 
@@ -161,7 +167,7 @@ class InfoView(LayoutView):
         super().__init__(timeout=None)
         title, body = INFO_SECTIONS.get(selected, INFO_SECTIONS["overview"])
         self.add_item(Container(
-            TextDisplay(
+            compact_display(
                 f"# BloomCode\nAn Android coding IDE and its developer community.\n\n"
                 f"**{title}**\n{body}\n\n"
                 "**Project links**\n"
@@ -169,7 +175,6 @@ class InfoView(LayoutView):
                 "[Android repository](https://github.com/guyincrown/BloomCode) · "
                 "[Discord](https://discord.gg/a5MYaZCCdk)"
             ),
-            Separator(),
             ActionRow(InfoSelect()),
         ))
 
@@ -226,11 +231,10 @@ class StaffPanelView(LayoutView):
         self.bot = bot
         title, body = PANEL_SECTIONS.get(section, PANEL_SECTIONS["overview"])
         children = [
-            TextDisplay(
+            compact_display(
                 f"# BloomCode Bot · {title}\n{body}\n\n"
                 "Commands: `?help` / `/help` · Product information: `?info` / `/info`."
             ),
-            Separator(),
             ActionRow(StaffSectionSelect()),
         ]
         actions = self.SECTION_ACTIONS.get(section, self.SECTION_ACTIONS["overview"])
@@ -440,9 +444,9 @@ class PartnershipQueueView(ExpiringLayoutView):
             f"**#{row['id']}** · <@{row['applicant_id']}> · {row['status']}"
             for row in rows[:10]
         ) or "There are no pending partnership requests."
-        children = [TextDisplay("# Partnership review queue\n" + body)]
+        children = [compact_display("# Partnership review queue\n" + body)]
         if options:
-            children.extend([Separator(), ActionRow(PartnershipSelect(bot, guild_id, options))])
+            children.append(ActionRow(PartnershipSelect(bot, guild_id, options)))
         self.add_item(Container(*children))
 
 
@@ -470,8 +474,7 @@ class PartnershipDecisionView(ExpiringLayoutView):
     def __init__(self, bot, guild_id: int, request_id: int, body: str):
         super().__init__(timeout=300)
         self.add_item(Container(
-            TextDisplay(f"# Partnership request #{request_id}\n{body}"),
-            Separator(),
+            compact_display(f"# Partnership request #{request_id}\n{body}"),
             ActionRow(
                 PartnershipDecisionButton(bot, guild_id, request_id, "approve"),
                 PartnershipDecisionButton(bot, guild_id, request_id, "reject"),
@@ -510,13 +513,12 @@ class TicketPanelView(LayoutView):
     def __init__(self, bot):
         super().__init__(timeout=None)
         self.add_item(Container(
-            TextDisplay(
+            compact_display(
                 "# BloomCode Support\n"
                 "Open a private support ticket for the Android IDE, editor, Termux runtime, Git/GitHub workflows, "
                 "project tools, Rich Presence, bug reports or feature requests.\n\n"
                 "Choose the closest category in the next step. Do not include passwords, access tokens, private keys or `.env` contents."
             ),
-            Separator(),
             ActionRow(TicketOpenButton(bot)),
         ))
 
@@ -717,22 +719,20 @@ class TicketMessageView(LayoutView):
             f"{claim_line}\n\n{redact_sensitive(details) if details else 'No additional details provided.'}\n\n"
             "-# Do not share passwords, tokens, private keys or `.env` values."
         )
-        self.add_item(Container(
-            TextDisplay(body),
-            Separator(),
-            ActionRow(
-                TicketControlButton(bot, "Claim", "bc:ticket:claim"),
-                TicketControlButton(bot, "Unclaim", "bc:ticket:unclaim"),
-                TicketControlButton(bot, "Close", "bc:ticket:close", discord.ButtonStyle.primary),
-            ),
-        ))
+        controls = []
+        if claimed_by:
+            controls.append(TicketControlButton(bot, "Unclaim", "bc:ticket:unclaim", discord.ButtonStyle.secondary))
+        else:
+            controls.append(TicketControlButton(bot, "Claim", "bc:ticket:claim", discord.ButtonStyle.primary))
+        controls.append(TicketControlButton(bot, "Close ticket", "bc:ticket:close", discord.ButtonStyle.danger))
+        self.add_item(Container(compact_display(body), ActionRow(*controls)))
 
 
 class TicketCloseConfirmView(ExpiringLayoutView):
     def __init__(self, bot):
         super().__init__(timeout=90)
         self.add_item(Container(
-            TextDisplay("# Close this ticket?\nThe ticket remains open if the required transcript delivery fails."),
+            compact_display("# Close this ticket?\nThe ticket remains open if the required transcript delivery fails."),
             ActionRow(
                 TicketControlButton(bot, "Confirm close", "bc:ticket:confirm_close", discord.ButtonStyle.danger),
                 TicketControlButton(bot, "Cancel", "bc:ticket:cancel_close", discord.ButtonStyle.secondary),
@@ -745,9 +745,9 @@ class TicketControlsView(LayoutView):
     def __init__(self, bot):
         super().__init__(timeout=None)
         self.add_item(Container(ActionRow(
-            TicketControlButton(bot, "Claim", "bc:ticket:claim"),
-            TicketControlButton(bot, "Unclaim", "bc:ticket:unclaim"),
-            TicketControlButton(bot, "Close", "bc:ticket:close", discord.ButtonStyle.primary),
+            TicketControlButton(bot, "Claim", "bc:ticket:claim", discord.ButtonStyle.primary),
+            TicketControlButton(bot, "Unclaim", "bc:ticket:unclaim", discord.ButtonStyle.secondary),
+            TicketControlButton(bot, "Close", "bc:ticket:close", discord.ButtonStyle.danger),
         )))
 
 
@@ -849,7 +849,7 @@ class TicketControlButton(Button):
                 guild, self.bot.db, "Ticket closed",
                 f"Ticket channel `#{channel.name}` · opener <@{row['opener_id']}> · closed by {interaction.user.mention} · transcript delivered.",
             )
-            await interaction.followup.send("Ticket closed. The transcript was delivered.", ephemeral=True)
+            await interaction.followup.send(f"Ticket closed. {delivery_message}", ephemeral=True)
         except Exception:
             logging.exception("Ticket closure failed for channel %s", channel.id)
             self.bot.db.reopen_ticket(channel.id)

@@ -277,7 +277,7 @@ class Community(commands.Cog):
                     await message.channel.send(
                         f"{message.author.mention}, your message was flagged for {reason}.",
                         delete_after=6,
-                        allowed_mentions=discord.AllowedMentions(users=[message.author.id]),
+                        allowed_mentions=discord.AllowedMentions(users=[message.author]),
                     )
                 except discord.HTTPException:
                     pass

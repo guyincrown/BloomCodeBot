@@ -33,6 +33,29 @@ class TicketService:
             )
 
         filename = f"bloomcode-ticket-{channel.id}.html"
+
+        async def dm_opener() -> tuple[bool, str]:
+            try:
+                opener = guild.get_member(ticket_row["opener_id"]) or await self.bot.fetch_user(ticket_row["opener_id"])
+                from ..views import v2_view
+                await opener.send(
+                    file=discord.File(io.BytesIO(payload), filename=filename),
+                    view=v2_view(
+                        "Your BloomCode ticket is closed",
+                        "Your support conversation has been closed and its transcript is attached. "
+                        "Keep the HTML file if you need to refer to the discussion later.\n"
+                        f"**Server:** {discord.utils.escape_markdown(guild.name)}\n"
+                        f"**Ticket:** `#{channel.name}`\n"
+                        f"**Category:** {discord.utils.escape_markdown(ticket_row['category'] or 'General Support')}\n"
+                        f"**Closed by:** {discord.utils.escape_markdown(str(closed_by))}",
+                        footer="BloomCode Support",
+                    ),
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+                return True, "The transcript was also sent to the ticket opener."
+            except (discord.Forbidden, discord.NotFound, discord.HTTPException):
+                return False, "The transcript DM could not be delivered; the ticket transcript channel still has a copy."
+
         if transcript_channel_id:
             destination = guild.get_channel(transcript_channel_id)
             if not isinstance(destination, discord.TextChannel):
@@ -46,24 +69,13 @@ class TicketService:
             except (discord.Forbidden, discord.HTTPException):
                 return False, "The transcript could not be delivered to the configured transcript channel."
 
-            # DM is best-effort when a staff transcript channel is configured.
-            try:
-                opener = guild.get_member(ticket_row["opener_id"]) or await self.bot.fetch_user(ticket_row["opener_id"])
-                await opener.send(
-                    "Your BloomCode support ticket transcript is attached.",
-                    file=discord.File(io.BytesIO(payload), filename=filename),
-                )
-            except (discord.Forbidden, discord.NotFound, discord.HTTPException):
-                pass
-            return True, "Transcript delivered to the configured channel."
+            dm_sent, dm_status = await dm_opener()
+            if dm_sent:
+                return True, "Transcript delivered to the staff channel and ticket opener."
+            return True, f"Transcript delivered to the staff channel. {dm_status}"
 
         # Without a transcript destination, the opener DM is the only durable delivery route.
-        try:
-            opener = guild.get_member(ticket_row["opener_id"]) or await self.bot.fetch_user(ticket_row["opener_id"])
-            await opener.send(
-                "Your BloomCode support ticket transcript is attached.",
-                file=discord.File(io.BytesIO(payload), filename=filename),
-            )
+        dm_sent, _ = await dm_opener()
+        if dm_sent:
             return True, "Transcript delivered to the ticket opener."
-        except (discord.Forbidden, discord.NotFound, discord.HTTPException):
-            return False, "The transcript DM failed and no transcript channel is configured."
+        return False, "The transcript DM failed and no transcript channel is configured. Ask the opener to enable DMs or configure a transcript channel."
