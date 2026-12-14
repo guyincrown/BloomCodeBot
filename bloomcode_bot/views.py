@@ -653,7 +653,7 @@ class TicketDetailsModal(Modal):
                         self.bot, member.mention, staff_role.mention, selected_category,
                         safe_details,
                     ),
-                    allowed_mentions=discord.AllowedMentions(users=[member.id], roles=[staff_role.id]),
+                    allowed_mentions=discord.AllowedMentions(users=[member], roles=[staff_role]),
                 )
                 await interaction.followup.send(f"Your private ticket is ready: {channel.mention}", ephemeral=True)
                 try:
