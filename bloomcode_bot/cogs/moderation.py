@@ -1,20 +1,14 @@
 from __future__ import annotations
-import re
-from datetime import timedelta
+
 import discord
 from discord.ext import commands
 from discord import app_commands
+
 from ..checks import hierarchy_check, send_log
+from ..security import redact_sensitive
+from ..services.moderation_service import parse_duration
 from ..views import v2_view
 
-DURATION = re.compile(r"^(\d+)(s|m|h|d)$", re.I)
-def parse_duration(raw: str) -> timedelta | None:
-    match = DURATION.fullmatch(raw.strip())
-    if not match: return None
-    amount, unit = int(match.group(1)), match.group(2).lower()
-    seconds = amount * {"s":1,"m":60,"h":3600,"d":86400}[unit]
-    if not 1 <= seconds <= 28 * 86400: return None
-    return timedelta(seconds=seconds)
 
 class Moderation(commands.Cog):
     def __init__(self, bot): self.bot = bot
@@ -42,9 +36,9 @@ class Moderation(commands.Cog):
         if issue: return await ctx.send(issue)
         try:
             await member.add_roles(role, reason=f"Assigned by {ctx.author}")
-            await ctx.send(f"Assigned {role.mention} to {member.mention}.")
+            await ctx.send(view=v2_view("Role assigned", f"{role.mention} was assigned to {member.mention}."), ephemeral=ctx.interaction is not None)
             await send_log(ctx.guild, self.bot.db, "Role assigned",
-                f"Role: {role.mention}\\nMember: {member.mention}\\nModerator: {ctx.author.mention}")
+                f"Role: {role.mention}\nMember: {member.mention}\nModerator: {ctx.author.mention}")
         except discord.Forbidden:
             await ctx.send("I cannot assign that role. Check Manage Roles and role hierarchy.")
         except discord.HTTPException:
@@ -57,8 +51,9 @@ class Moderation(commands.Cog):
         issue = hierarchy_check(ctx.author, member)
         if issue: return await ctx.send(issue)
         if len(reason) > 1000: return await ctx.send("Reason must be 1000 characters or fewer.")
+        reason = redact_sensitive(reason)
         warn_id = self.bot.db.add_warning(ctx.guild.id, member.id, ctx.author.id, reason)
-        await ctx.send(f"Warning **#{warn_id}** recorded for {member.mention}.")
+        await ctx.send(view=v2_view("Warning recorded", f"Warning **#{warn_id}** was recorded for {member.mention}."), ephemeral=ctx.interaction is not None)
         await send_log(ctx.guild, self.bot.db, "Member warned",
                        f"Member: {member.mention}\nModerator: {ctx.author.mention}\nReason: {reason}")
 
@@ -68,20 +63,21 @@ class Moderation(commands.Cog):
         rows = self.bot.db.warnings(ctx.guild.id, member.id)
         if not rows: return await ctx.send(f"{member.mention} has no recorded warnings.")
         body = "\n".join(
-            f"**#{r['id']}** · {discord.utils.escape_markdown(r['reason'])[:180]} · <@{r['moderator_id']}>" for r in rows)
+            f"**#{r['id']}** · {discord.utils.escape_markdown(redact_sensitive(r['reason']))[:180]} · <@{r['moderator_id']}>" for r in rows)
         await ctx.send(view=v2_view(f"Warnings · {member}", body), ephemeral=ctx.interaction is not None)
 
     @commands.hybrid_command(name="timeout", description="Temporarily timeout a member.")
     @app_commands.describe(member="Member to timeout", duration="Examples: 30s, 10m, 2h, 1d", reason="Reason")
     async def timeout(self, ctx, member: discord.Member, duration: str, *, reason: str = "No reason provided"):
         if not await self._moderator(ctx, "moderate_members"): return
+        reason = redact_sensitive(reason)
         delta = parse_duration(duration)
         if not delta: return await ctx.send("Use a duration from `1s` to `28d`, such as `10m` or `2h`.")
         issue = hierarchy_check(ctx.author, member)
         if issue: return await ctx.send(issue)
         try:
             await member.timeout(delta, reason=f"{ctx.author}: {reason}"[:512])
-            await ctx.send(f"Timed out {member.mention} for **{duration}**.")
+            await ctx.send(view=v2_view("Member timed out", f"{member.mention} was timed out for **{duration}**."), ephemeral=ctx.interaction is not None)
             await send_log(ctx.guild, self.bot.db, "Member timed out",
                            f"Member: {member.mention}\nModerator: {ctx.author.mention}\nDuration: {duration}\nReason: {reason}")
         except discord.Forbidden: await ctx.send("I cannot timeout that member. Check my Moderate Members permission and role position.")
@@ -92,9 +88,10 @@ class Moderation(commands.Cog):
         if not await self._moderator(ctx, "kick_members"): return
         issue = hierarchy_check(ctx.author, member)
         if issue: return await ctx.send(issue)
+        reason = redact_sensitive(reason)
         try:
             await member.kick(reason=f"{ctx.author}: {reason}"[:512])
-            await ctx.send(f"Kicked **{member}**.")
+            await ctx.send(view=v2_view("Member kicked", f"**{discord.utils.escape_markdown(str(member))}** was removed from the server."), ephemeral=ctx.interaction is not None)
             await send_log(ctx.guild, self.bot.db, "Member kicked", f"Member: {member} ({member.id})\nModerator: {ctx.author.mention}\nReason: {reason}")
         except discord.Forbidden: await ctx.send("I cannot kick that member. Check my Kick Members permission and role position.")
         except discord.HTTPException: await ctx.send("Discord could not kick that member.")
@@ -104,9 +101,10 @@ class Moderation(commands.Cog):
         if not await self._moderator(ctx, "ban_members"): return
         issue = hierarchy_check(ctx.author, member)
         if issue: return await ctx.send(issue)
+        reason = redact_sensitive(reason)
         try:
             await member.ban(reason=f"{ctx.author}: {reason}"[:512], delete_message_seconds=0)
-            await ctx.send(f"Banned **{member}**.")
+            await ctx.send(view=v2_view("Member banned", f"**{discord.utils.escape_markdown(str(member))}** was banned from the server."), ephemeral=ctx.interaction is not None)
             await send_log(ctx.guild, self.bot.db, "Member banned", f"Member: {member} ({member.id})\nModerator: {ctx.author.mention}\nReason: {reason}")
         except discord.Forbidden: await ctx.send("I cannot ban that member. Check my Ban Members permission and role position.")
         except discord.HTTPException: await ctx.send("Discord could not ban that member.")
@@ -115,6 +113,7 @@ class Moderation(commands.Cog):
     @app_commands.describe(user_id="Discord user ID", reason="Reason for the unban")
     async def unban(self, ctx, user_id: str, *, reason: str = "No reason provided"):
         if not await self._moderator(ctx, "ban_members"): return
+        reason = redact_sensitive(reason)
         try:
             target_id = int(user_id)
             if target_id <= 0: raise ValueError
@@ -123,7 +122,7 @@ class Moderation(commands.Cog):
         try:
             user = await self.bot.fetch_user(target_id)
             await ctx.guild.unban(user, reason=f"{ctx.author}: {reason}"[:512])
-            await ctx.send(f"Unbanned **{discord.utils.escape_markdown(str(user))}**.")
+            await ctx.send(view=v2_view("Member unbanned", f"**{discord.utils.escape_markdown(str(user))}** was unbanned."), ephemeral=ctx.interaction is not None)
             await send_log(ctx.guild, self.bot.db, "Member unbanned", f"User: {user} ({user.id})\nModerator: {ctx.author.mention}\nReason: {reason}")
         except discord.NotFound:
             await ctx.send("That user is not currently banned, or the account could not be found.")
@@ -142,7 +141,7 @@ class Moderation(commands.Cog):
             prefix_message = 0 if ctx.interaction is not None else 1
             deleted = await ctx.channel.purge(limit=amount + prefix_message, reason=f"Requested by {ctx.author}")
             deleted_count = max(0, len(deleted) - prefix_message)
-            await ctx.send(f"Deleted {deleted_count} messages.", delete_after=5)
+            await ctx.send(view=v2_view("Messages purged", f"Deleted **{deleted_count}** messages."), ephemeral=ctx.interaction is not None, delete_after=5)
             await send_log(ctx.guild, self.bot.db, "Messages purged",
                            f"{ctx.author.mention} deleted {deleted_count} messages in {ctx.channel.mention}.")
         except discord.Forbidden: await ctx.send("I need Manage Messages and Read Message History.")
@@ -157,7 +156,7 @@ class Moderation(commands.Cog):
         overwrite.send_messages = False
         try:
             await ctx.channel.set_permissions(ctx.guild.default_role, overwrite=overwrite, reason=f"Locked by {ctx.author}")
-            await ctx.send("Channel locked for @everyone.")
+            await ctx.send(view=v2_view("Channel locked", f"{ctx.channel.mention} is now locked for @everyone."), ephemeral=ctx.interaction is not None)
             await send_log(ctx.guild, self.bot.db, "Channel locked", f"{ctx.channel.mention} locked by {ctx.author.mention}.")
         except discord.Forbidden: await ctx.send("I need Manage Channels.")
         except discord.HTTPException: await ctx.send("Discord could not lock this channel.")
@@ -171,7 +170,7 @@ class Moderation(commands.Cog):
         overwrite.send_messages = None
         try:
             await ctx.channel.set_permissions(ctx.guild.default_role, overwrite=overwrite, reason=f"Unlocked by {ctx.author}")
-            await ctx.send("Channel unlocked for @everyone.")
+            await ctx.send(view=v2_view("Channel unlocked", f"{ctx.channel.mention} is now unlocked for @everyone."), ephemeral=ctx.interaction is not None)
             await send_log(ctx.guild, self.bot.db, "Channel unlocked", f"{ctx.channel.mention} unlocked by {ctx.author.mention}.")
         except discord.Forbidden: await ctx.send("I need Manage Channels.")
         except discord.HTTPException: await ctx.send("Discord could not unlock this channel.")
@@ -184,7 +183,7 @@ class Moderation(commands.Cog):
             return await ctx.send("Use this in a text channel.")
         try:
             await ctx.channel.edit(slowmode_delay=seconds, reason=f"Slowmode set by {ctx.author}")
-            await ctx.send(f"Slowmode set to **{seconds} seconds**.")
+            await ctx.send(view=v2_view("Slowmode updated", f"Slowmode is now **{seconds} seconds**."), ephemeral=ctx.interaction is not None)
         except discord.Forbidden: await ctx.send("I need Manage Channels.")
         except discord.HTTPException: await ctx.send("Discord could not update slowmode.")
 

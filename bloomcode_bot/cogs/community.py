@@ -1,6 +1,7 @@
 from __future__ import annotations
 import re
 import time
+from urllib.parse import urlsplit
 from datetime import timedelta
 import discord
 from discord.ext import commands
@@ -37,8 +38,12 @@ class Community(commands.Cog):
         if role is None:
             self.bot.db.set_config(ctx.guild.id, autorole_id=None)
             return await ctx.send("Autorole disabled.")
-        if role.is_default() or role.managed or not ctx.guild.me or role >= ctx.guild.me.top_role:
+        if not ctx.guild.me or not ctx.guild.me.guild_permissions.manage_roles:
+            return await ctx.send("I need Manage Roles before an autorole can be configured.")
+        if role.is_default() or role.managed or role >= ctx.guild.me.top_role:
             return await ctx.send("I cannot assign that role. Choose a normal role below my highest role.")
+        if ctx.author.id != ctx.guild.owner_id and role >= ctx.author.top_role:
+            return await ctx.send("Your highest role must be above the autorole you configure.")
         self.bot.db.set_config(ctx.guild.id, autorole_id=role.id)
         await ctx.send(f"Autorole set to {role.mention}.")
 
@@ -81,8 +86,16 @@ class Community(commands.Cog):
     @app_commands.describe(invite="A permanent Discord invite URL", description="Tell staff about your community")
     async def partner(self, ctx, invite: str, *, description: str):
         if not ctx.guild: return await ctx.send("Use this command in a server.")
-        if len(invite) > 200 or not INVITE_RE.search(invite):
-            return await ctx.send("Provide a valid Discord invite URL.")
+        parsed_invite = urlsplit(invite.strip())
+        invite_code = parsed_invite.path.strip("/").split("/")[0]
+        if (
+            len(invite) > 200
+            or parsed_invite.scheme != "https"
+            or parsed_invite.hostname not in {"discord.gg", "discord.com", "www.discord.com", "discordapp.com", "www.discordapp.com"}
+            or not re.fullmatch(r"[A-Za-z0-9-]{2,64}", invite_code)
+        ):
+            return await ctx.send("Provide a valid HTTPS Discord invite URL.")
+        invite = redact_sensitive(invite.strip())
         if not 10 <= len(description) <= 1000:
             return await ctx.send("Description must be between 10 and 1000 characters.")
         description = redact_sensitive(description)
@@ -90,17 +103,30 @@ class Community(commands.Cog):
         cfg = self.bot.db.config(ctx.guild.id)
         log_channel = ctx.guild.get_channel(cfg.get("log_channel_id") or 0)
         if isinstance(log_channel, discord.TextChannel):
-            await log_channel.send(view=v2_view(f"Partnership request #{item_id}",
-                f"Applicant: {ctx.author.mention}\nInvite: {invite}\nDescription: {description}"), allowed_mentions=discord.AllowedMentions.none())
+            try:
+                await log_channel.send(
+                    view=v2_view(f"Partnership request #{item_id}",
+                                 f"Applicant: {ctx.author.mention}\nInvite: {invite}\nDescription: {description}"),
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+            except (discord.Forbidden, discord.HTTPException):
+                pass
         await ctx.send(f"Partnership request **#{item_id}** submitted for staff review.")
 
     @commands.hybrid_command(name="partners", description="List pending partnership requests.")
     @commands.has_permissions(manage_guild=True)
     async def partners(self, ctx):
         rows = self.bot.db.pending_partnerships(ctx.guild.id)
-        if not rows: return await ctx.send("There are no pending partnership requests.")
-        body = "\n\n".join(f"**#{row['id']}** · <@{row['applicant_id']}>\n{row['invite_url']}\n{row['description'][:300]}\nReview: `?partner-review {row['id']} approve/reject`" for row in rows[:10])
-        await ctx.send(view=v2_view("Pending partnerships", body), ephemeral=ctx.interaction is not None)
+        if not rows: return await ctx.send("There are no pending partnership requests.", ephemeral=ctx.interaction is not None)
+        body = "\n\n".join(f"**#{row['id']}** · <@{row['applicant_id']}>\n{row['invite_url']}\n{redact_sensitive(row['description'])[:300]}\nReview: `?partner-review {row['id']} approve/reject`" for row in rows[:10])
+        view = v2_view("Pending partnerships", body)
+        if ctx.interaction is not None:
+            return await ctx.send(view=view, ephemeral=True)
+        try:
+            await ctx.author.send(view=view)
+            await ctx.send("I sent the pending partnership queue to your DMs.")
+        except discord.Forbidden:
+            await ctx.send("I could not DM the partnership queue. Enable DMs and try again.")
 
     @commands.hybrid_command(name="partner-review", description="Approve or reject a partnership request.")
     @app_commands.describe(request_id="Request number", decision="approve or reject")
@@ -113,11 +139,70 @@ class Community(commands.Cog):
         if not row: return await ctx.send("Pending request not found.")
         self.bot.db.review_partnership(request_id, decision, ctx.author.id)
         outcome = "approved" if decision == "approve" else "rejected"
-        await ctx.send(f"Partnership request **#{request_id}** {outcome}.")
         try:
-            user = await self.bot.fetch_user(row["applicant_id"])
-            await user.send(f"Your BloomCode community partnership request in **{ctx.guild.name}** was {outcome}.")
-        except (discord.HTTPException, discord.NotFound): pass
+            applicant = ctx.guild.get_member(row["applicant_id"]) or await self.bot.fetch_user(row["applicant_id"])
+            await applicant.send(f"Your BloomCode community partnership request #{request_id} was {outcome}.")
+        except (discord.Forbidden, discord.NotFound, discord.HTTPException):
+            pass
+        await send_log(ctx.guild, self.bot.db, "Partnership reviewed",
+                       f"Request: #{request_id}\nDecision: {outcome}\nReviewer: {ctx.author.mention}")
+        await ctx.send(f"Partnership request **#{request_id}** {outcome}.")
+
+    @commands.hybrid_command(name="showcase", description="Share a GitHub project with the BloomCode community.")
+    @commands.cooldown(1, 180, commands.BucketType.user)
+    @app_commands.describe(title="Project name", repository_url="Public GitHub repository URL", description="What does the project do?")
+    async def showcase(self, ctx, title: str, repository_url: str, *, description: str):
+        if not ctx.guild:
+            return await ctx.send("Use this command in the BloomCode community server.")
+        if not 3 <= len(title.strip()) <= 80:
+            return await ctx.send("Project title must be between 3 and 80 characters.")
+        if not 20 <= len(description) <= 1000:
+            return await ctx.send("Project description must be between 20 and 1000 characters.")
+        parsed = urlsplit(repository_url.strip())
+        if parsed.scheme != "https" or parsed.hostname not in {"github.com", "www.github.com"} or not parsed.path.strip("/"):
+            return await ctx.send("Provide a public HTTPS GitHub repository URL.")
+        safe_url = redact_sensitive(repository_url.strip())
+        cfg = self.bot.db.config(ctx.guild.id)
+        channel = ctx.guild.get_channel(cfg.get("showcase_channel_id") or 0)
+        if not isinstance(channel, discord.TextChannel):
+            return await ctx.send("The project showcase channel has not been configured yet. Please contact staff.")
+        body = (
+            f"**Creator:** {ctx.author.mention}\n"
+            f"**Repository:** <{safe_url}>\n\n"
+            f"{redact_sensitive(description)}"
+        )
+        try:
+            await channel.send(
+                view=v2_view(f"Project showcase · {discord.utils.escape_markdown(title.strip())}", body),
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            await ctx.send("Your project was submitted to the showcase channel.", ephemeral=ctx.interaction is not None)
+        except discord.Forbidden:
+            await ctx.send("I cannot post in the configured showcase channel. Staff should check my channel permissions.")
+        except discord.HTTPException:
+            await ctx.send("Discord could not publish the project showcase entry.")
+
+    @commands.hybrid_command(name="announce", description="Publish a BloomCode community announcement in this channel.")
+    @commands.has_permissions(manage_guild=True)
+    @app_commands.describe(title="Announcement heading", message="Announcement content")
+    async def announce(self, ctx, title: str, *, message: str):
+        if not ctx.guild or not isinstance(ctx.channel, (discord.TextChannel, discord.Thread)):
+            return await ctx.send("Use this command in a server text channel.")
+        if not 3 <= len(title.strip()) <= 80 or not 10 <= len(message) <= 2500:
+            return await ctx.send("Use a 3–80 character title and a 10–2500 character message.")
+        content = redact_sensitive(message)
+        try:
+            await ctx.channel.send(
+                view=v2_view(f"BloomCode announcement · {discord.utils.escape_markdown(title.strip())}", content),
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            await send_log(ctx.guild, self.bot.db, "Community announcement",
+                           f"Published by {ctx.author.mention} in {ctx.channel.mention}.")
+            await ctx.send("Announcement published.", ephemeral=ctx.interaction is not None)
+        except discord.Forbidden:
+            await ctx.send("I cannot publish in this channel. Check Send Messages permissions.")
+        except discord.HTTPException:
+            await ctx.send("Discord could not publish the announcement.")
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
@@ -136,9 +221,6 @@ class Community(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member):
-        protection = self.bot.get_cog("Protection")
-        if protection:
-            await protection.inspect_audit(member.guild, discord.AuditLogAction.kick, member.id)
         cfg = self.bot.db.config(member.guild.id)
         channel = member.guild.get_channel(cfg.get("goodbye_channel_id") or 0)
         if isinstance(channel, discord.TextChannel):
@@ -187,53 +269,5 @@ class Community(commands.Cog):
                     pass
                 await send_log(message.guild, self.bot.db, "Automod action",
                                f"Member: {message.author.mention}\nChannel: {message.channel.mention}\nRule: {reason}\nMessage deleted: {deleted} · timeout applied: {timed_out}")
-
-    @commands.Cog.listener()
-    async def on_message_delete(self, message):
-        if not message.guild or message.author.bot: return
-        await send_log(message.guild, self.bot.db, "Message deleted",
-            f"Author: {message.author.mention if hasattr(message.author,'mention') else message.author}\nChannel: {message.channel.mention}\nMessage content is not copied to logs.")
-
-    @commands.Cog.listener()
-    async def on_message_edit(self, before, after):
-        if not after.guild or before.content == after.content or after.author.bot: return
-        await send_log(after.guild, self.bot.db, "Message edited",
-            f"Author: {after.author.mention}\nChannel: {after.channel.mention}\nMessage content is not copied to logs.")
-
-    @commands.Cog.listener()
-    async def on_guild_role_update(self, before: discord.Role, after: discord.Role):
-        if before.name != after.name or before.permissions != after.permissions or before.position != after.position:
-            await send_log(after.guild, self.bot.db, "Role updated",
-                f"Role: {after.mention} (`{after.id}`)\nName: {discord.utils.escape_markdown(before.name)} → {discord.utils.escape_markdown(after.name)}\nPosition: {before.position} → {after.position}")
-
-    @commands.Cog.listener()
-    async def on_guild_channel_update(self, before, after):
-        changes = []
-        if before.name != after.name: changes.append(f"Name: {before.name} → {after.name}")
-        if getattr(before, "category_id", None) != getattr(after, "category_id", None): changes.append("Category changed")
-        if changes:
-            await send_log(after.guild, self.bot.db, "Channel updated", f"Channel: {after.mention}\n" + "\n".join(changes))
-
-    @commands.Cog.listener()
-    async def on_member_update(self, before: discord.Member, after: discord.Member):
-        if before.roles != after.roles:
-            old = {r.id for r in before.roles}; new = {r.id for r in after.roles}
-            added = [r.mention for r in after.roles if r.id not in old]
-            removed = [r.mention for r in before.roles if r.id not in new]
-            detail = f"Member: {after.mention}"
-            if added: detail += "\nAdded: " + ", ".join(added)
-            if removed: detail += "\nRemoved: " + ", ".join(removed)
-            await send_log(after.guild, self.bot.db, "Member roles updated", detail)
-
-    @commands.Cog.listener()
-    async def on_voice_state_update(self, member, before, after):
-        if before.channel == after.channel: return
-        if before.channel is None:
-            detail = f"{member.mention} joined {after.channel.mention}."
-        elif after.channel is None:
-            detail = f"{member.mention} left {before.channel.mention}."
-        else:
-            detail = f"{member.mention} moved from {before.channel.mention} to {after.channel.mention}."
-        await send_log(member.guild, self.bot.db, "Voice activity", detail)
 
 async def setup(bot): await bot.add_cog(Community(bot))

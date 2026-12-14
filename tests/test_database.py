@@ -16,11 +16,24 @@ class DatabaseTests(unittest.TestCase):
         cfg = self.db.config(123)
         self.assertEqual(cfg["guild_id"], 123)
         self.assertEqual(cfg["anti_nuke_enabled"], 0)
-        self.db.set_config(123, welcome_channel_id=456, feedback_channel_id=789, automod_enabled=0)
+        self.db.set_config(123, welcome_channel_id=456, feedback_channel_id=789, showcase_channel_id=321, automod_enabled=0)
         cfg = self.db.config(123)
         self.assertEqual(cfg["welcome_channel_id"], 456)
         self.assertEqual(cfg["feedback_channel_id"], 789)
+        self.assertEqual(cfg["showcase_channel_id"], 321)
         self.assertEqual(cfg["automod_enabled"], 0)
+
+    def test_trusted_executor_and_protection_snapshot(self):
+        self.db.set_trusted(1, 22, 33)
+        self.assertTrue(self.db.is_trusted(1, 22))
+        self.assertFalse(self.db.is_trusted(1, 23))
+        self.db.set_snapshot(1, "role", 44, {"name": "Support", "members": [55]})
+        self.assertEqual(self.db.snapshot(1, "role", 44)["members"], [55])
+        self.assertEqual(self.db.record_anti_event(1, 22, "channel_delete", 12, audit_id=1, target_id=99), 1)
+        self.assertEqual(self.db.record_anti_event(1, 22, "role_delete", 12, audit_id=2, target_id=100), 1)
+        self.assertEqual(self.db.record_anti_event(1, 22, "channel_delete", 12, audit_id=3, target_id=101), 2)
+        targets = [row["target_id"] for row in self.db.recent_anti_events(1, 22, "channel_delete", 12)]
+        self.assertEqual(set(targets), {99, 101})
 
     def test_warning_records(self):
         warning_id = self.db.add_warning(1, 2, 3, "test")
@@ -29,7 +42,12 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(rows[0]["reason"], "test")
 
     def test_ticket_lifecycle(self):
-        self.db.add_ticket(10, 1, 2)
+        self.assertTrue(self.db.add_ticket(10, 1, 2))
+        self.assertEqual(self.db.ticket(10)["status"], "open")
+        self.assertFalse(self.db.add_ticket(11, 1, 2))
+        self.assertTrue(self.db.begin_close_ticket(10))
+        self.assertEqual(self.db.ticket(10)["status"], "closing")
+        self.db.reopen_ticket(10)
         self.assertEqual(self.db.ticket(10)["status"], "open")
         self.db.close_ticket(10)
         self.assertEqual(self.db.ticket(10)["status"], "closed")
@@ -82,7 +100,8 @@ class LegacyMigrationTests(unittest.TestCase):
             row = db.ticket(11)
             self.assertEqual(row["opener_id"], 33)
             self.assertIn("claimed_by", row.keys())
-            db.set_config(22, feedback_channel_id=44)
+            db.set_config(22, feedback_channel_id=44, showcase_channel_id=45)
             self.assertEqual(db.config(22)["feedback_channel_id"], 44)
+            self.assertEqual(db.config(22)["showcase_channel_id"], 45)
         finally:
             db.close(); tmp.cleanup()

@@ -10,7 +10,12 @@ class HistoryChannel:
             author=SimpleNamespace(__str__=lambda self: "<tester>"),
             created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
             clean_content="hello <script>alert(1)</script>\nGITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz123456",
-            attachments=[], embeds=[]
+            attachments=[SimpleNamespace(
+                filename="report.txt",
+                url="https://cdn.example.test/report.txt?access_token=verysecretvalue",
+                size=3,
+            )],
+            embeds=[]
         )
 
 class TranscriptTests(unittest.IsolatedAsyncioTestCase):
@@ -19,6 +24,9 @@ class TranscriptTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("&lt;script&gt;", result)
         self.assertNotIn("ghp_abcdefghijklmnopqrstuvwxyz123456", result)
         self.assertIn("[REDACTED]", result)
+        self.assertIn("report.txt", result)
+        self.assertNotIn("verysecretvalue", result)
+        self.assertIn("<br>", result)
 
 if __name__ == "__main__":
     unittest.main()
