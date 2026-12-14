@@ -514,7 +514,7 @@ class TicketPanelView(LayoutView):
         super().__init__(timeout=None)
         self.add_item(Container(
             compact_display(
-                "# BloomCode Support\n"
+                "# 🎟️ BloomCode Support\n"
                 "Open a private support ticket for the Android IDE, editor, Termux runtime, Git/GitHub workflows, "
                 "project tools, Rich Presence, bug reports or feature requests.\n\n"
                 "Choose the closest category in the next step. Do not include passwords, access tokens, private keys or `.env` contents."
