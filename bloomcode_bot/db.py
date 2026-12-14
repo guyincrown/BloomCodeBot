@@ -20,6 +20,7 @@ class Database:
             welcome_channel_id INTEGER,
             goodbye_channel_id INTEGER,
             log_channel_id INTEGER,
+            feedback_channel_id INTEGER,
             autorole_id INTEGER,
             ticket_category_id INTEGER,
             ticket_staff_role_id INTEGER,
@@ -44,7 +45,12 @@ class Database:
             guild_id INTEGER NOT NULL,
             opener_id INTEGER NOT NULL,
             status TEXT NOT NULL DEFAULT 'open',
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            category TEXT,
+            subject TEXT,
+            details TEXT,
+            claimed_by INTEGER,
+            closed_at TEXT
         );
         CREATE TABLE IF NOT EXISTS partnerships (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -64,6 +70,18 @@ class Database:
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         """)
+        # Safe, additive migrations for databases created by earlier bot builds.
+        config_columns = {row[1] for row in self.conn.execute("PRAGMA table_info(guild_config)")}
+        if "feedback_channel_id" not in config_columns:
+            self.conn.execute("ALTER TABLE guild_config ADD COLUMN feedback_channel_id INTEGER")
+        existing = {row[1] for row in self.conn.execute("PRAGMA table_info(tickets)")}
+        for name, declaration in {
+            "category": "TEXT", "subject": "TEXT", "details": "TEXT",
+            "claimed_by": "INTEGER", "closed_at": "TEXT",
+        }.items():
+            if name not in existing:
+                self.conn.execute(f"ALTER TABLE tickets ADD COLUMN {name} {declaration}")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS idx_tickets_opener_status ON tickets(guild_id, opener_id, status)")
         self.conn.commit()
 
     def config(self, guild_id: int) -> dict[str, Any]:
@@ -99,16 +117,27 @@ class Database:
             "SELECT * FROM warnings WHERE guild_id=? AND user_id=? ORDER BY id DESC LIMIT 20",
             (guild_id, user_id)).fetchall()
 
-    def add_ticket(self, channel_id: int, guild_id: int, opener_id: int) -> None:
-        self.conn.execute("INSERT OR REPLACE INTO tickets(channel_id,guild_id,opener_id,status) VALUES(?,?,?,'open')",
-                          (channel_id, guild_id, opener_id))
+    def add_ticket(self, channel_id: int, guild_id: int, opener_id: int,
+                   category: str = "General Support", subject: str = "", details: str = "") -> None:
+        self.conn.execute(
+            "INSERT INTO tickets(channel_id,guild_id,opener_id,status,category,subject,details) VALUES(?,?,?,'open',?,?,?)",
+            (channel_id, guild_id, opener_id, category, subject, details))
+        self.conn.commit()
+
+    def open_ticket_for(self, guild_id: int, opener_id: int):
+        return self.conn.execute(
+            "SELECT * FROM tickets WHERE guild_id=? AND opener_id=? AND status='open' ORDER BY created_at DESC LIMIT 1",
+            (guild_id, opener_id)).fetchone()
+
+    def claim_ticket(self, channel_id: int, user_id: int | None) -> None:
+        self.conn.execute("UPDATE tickets SET claimed_by=? WHERE channel_id=? AND status='open'", (user_id, channel_id))
         self.conn.commit()
 
     def ticket(self, channel_id: int):
         return self.conn.execute("SELECT * FROM tickets WHERE channel_id=?", (channel_id,)).fetchone()
 
     def close_ticket(self, channel_id: int) -> None:
-        self.conn.execute("UPDATE tickets SET status='closed' WHERE channel_id=?", (channel_id,))
+        self.conn.execute("UPDATE tickets SET status='closed', closed_at=CURRENT_TIMESTAMP WHERE channel_id=?", (channel_id,))
         self.conn.commit()
 
     def record_anti_event(self, guild_id: int, executor_id: int, action: str, window: int) -> int:

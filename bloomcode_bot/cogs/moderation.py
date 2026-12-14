@@ -5,6 +5,7 @@ import discord
 from discord.ext import commands
 from discord import app_commands
 from ..checks import hierarchy_check, send_log
+from ..views import v2_view
 
 DURATION = re.compile(r"^(\d+)(s|m|h|d)$", re.I)
 def parse_duration(raw: str) -> timedelta | None:
@@ -66,9 +67,9 @@ class Moderation(commands.Cog):
         if not await self._moderator(ctx, "moderate_members"): return
         rows = self.bot.db.warnings(ctx.guild.id, member.id)
         if not rows: return await ctx.send(f"{member.mention} has no recorded warnings.")
-        embed = discord.Embed(title=f"Warnings · {member}", description="\n".join(
-            f"**#{r['id']}** · {discord.utils.escape_markdown(r['reason'])[:180]} · <@{r['moderator_id']}>" for r in rows))
-        await ctx.send(embed=embed)
+        body = "\n".join(
+            f"**#{r['id']}** · {discord.utils.escape_markdown(r['reason'])[:180]} · <@{r['moderator_id']}>" for r in rows)
+        await ctx.send(view=v2_view(f"Warnings · {member}", body), ephemeral=ctx.interaction is not None)
 
     @commands.hybrid_command(name="timeout", description="Temporarily timeout a member.")
     @app_commands.describe(member="Member to timeout", duration="Examples: 30s, 10m, 2h, 1d", reason="Reason")
@@ -109,6 +110,27 @@ class Moderation(commands.Cog):
             await send_log(ctx.guild, self.bot.db, "Member banned", f"Member: {member} ({member.id})\nModerator: {ctx.author.mention}\nReason: {reason}")
         except discord.Forbidden: await ctx.send("I cannot ban that member. Check my Ban Members permission and role position.")
         except discord.HTTPException: await ctx.send("Discord could not ban that member.")
+
+    @commands.hybrid_command(name="unban", description="Remove a server ban using a user ID.")
+    @app_commands.describe(user_id="Discord user ID", reason="Reason for the unban")
+    async def unban(self, ctx, user_id: str, *, reason: str = "No reason provided"):
+        if not await self._moderator(ctx, "ban_members"): return
+        try:
+            target_id = int(user_id)
+            if target_id <= 0: raise ValueError
+        except ValueError:
+            return await ctx.send("Enter a valid numeric Discord user ID.")
+        try:
+            user = await self.bot.fetch_user(target_id)
+            await ctx.guild.unban(user, reason=f"{ctx.author}: {reason}"[:512])
+            await ctx.send(f"Unbanned **{discord.utils.escape_markdown(str(user))}**.")
+            await send_log(ctx.guild, self.bot.db, "Member unbanned", f"User: {user} ({user.id})\nModerator: {ctx.author.mention}\nReason: {reason}")
+        except discord.NotFound:
+            await ctx.send("That user is not currently banned, or the account could not be found.")
+        except discord.Forbidden:
+            await ctx.send("I need Ban Members permission to unban users.")
+        except discord.HTTPException:
+            await ctx.send("Discord could not complete the unban.")
 
     @commands.hybrid_command(name="purge", description="Delete 1–100 recent messages.")
     @app_commands.describe(amount="Number of messages to delete (1-100)")

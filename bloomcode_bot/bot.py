@@ -5,7 +5,7 @@ from discord import app_commands
 from discord.ext import commands
 from .config import Config, DATA_DIR
 from .db import Database
-from .views import StaffPanelView, TicketPanelView, TicketCloseView
+from .views import TicketPanelView, TicketControlsView, StaffPanelView
 
 INTENTS = discord.Intents.default()
 INTENTS.guilds = True
@@ -31,8 +31,9 @@ class BloomCodeBot(commands.Bot):
         self.tree.on_error = self.on_app_command_error
         for extension in self._extension_names:
             await self.load_extension(extension)
+        # Register stable custom IDs once at startup so ticket controls survive restarts.
         self.add_view(TicketPanelView(self))
-        self.add_view(TicketCloseView(self))
+        self.add_view(TicketControlsView(self))
         self.add_view(StaffPanelView(self))
         if self.config.guild_id:
             guild = discord.Object(id=self.config.guild_id)

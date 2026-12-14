@@ -5,5 +5,7 @@ __pycache__/
 *.py[cod]
 data/*.db
 data/*.db-*
+data/*.sqlite3
+data/*.sqlite3-*
 *.log
 node_modules/

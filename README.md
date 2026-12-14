@@ -1,173 +1,148 @@
 # BloomCode Bot
 
-A standalone Python Discord bot for the BloomCode developer community. It is built with `discord.py`, uses SQLite for persistent server configuration and moderation records, and supports both `?` prefix commands and slash commands.
+A standalone Python Discord bot for the BloomCode Android IDE community. It uses `discord.py` 2.6+ (Components V2), SQLite, hybrid prefix/slash commands, and persistent ticket controls.
 
-BloomCode is an Android coding IDE. Community support topics reflected in this bot include the code editor, supported languages, Termux execution, HTML preview, Git/GitHub workflows, Rich Presence, project management, GitHub Actions, releases and secret-safety practices.
+**Project links**
+- Website: https://GuyInCrown.github.io/BloomCode
+- Android project repository: https://github.com/guyincrown/BloomCode
+- Community invite embedded in the supplied APK: https://discord.gg/a5MYaZCCdk
+
+The supplied product reference was `BloomCode-1.0.0.apk`. The APK includes editor/syntax-highlighting modules, Termux execution components, Git/GitHub management, GitHub Actions and Pages/release components, secret-redaction code, Discord Rich Presence modules, and backup/archive data components. This bot's `/info` page intentionally avoids publishing a made-up supported-language list or claiming integrations that the APK does not establish.
 
 ## Features
 
-- **Staff control panel:** `?panel` and `/panel` open the same interactive staff panel. Staff-only section selector, channel setup modals, ticket setup, ticket publishing, protection controls and partnership queue.
-- **Moderation:** warn, warning history, timeout, kick, ban, purge, lock, unlock and slowmode. Role hierarchy and permission checks are enforced.
-- **Community:** welcome/goodbye messages, autorole, message/voice logging and a basic configurable automod.
-- **Support tickets:** persistent open/close buttons, private ticket channels, opener/staff access checks and optional text transcripts.
-- **Server protection:** audit-log monitoring for repeated channel/role creation and deletion, kicks and bans. Configurable action threshold and timeout response.
-- **Feedback:** BloomCode-specific bug reports and feature ideas routed to a configured channel.
-- **Partnerships:** member submissions, staff queue and approve/reject workflow.
-- **Utilities:** ping, help and voice channel status.
-- **Persistence:** SQLite database at `data/bloomcode.sqlite3`; no external database is required.
+- **Hybrid commands:** `?command` and `/command` for supported commands.
+- **BloomCode information centre:** `?info` and `/info`, with a Components V2 select menu for product sections.
+- **Staff panel:** `?panel` and `/panel`, with permission-gated sections and configuration controls.
+- **Components V2:** Neutral containers, text displays, separators, select menus and buttons. No coloured accent strips or legacy embeds in bot UI.
+- **Tickets:** Category selection followed by a details modal; private channel creation; opener/staff permissions; claim/unclaim; close confirmation/cancel; HTML transcript; attachment links; secret redaction; transcript channel delivery and opener DM attempt; database closure state; persistent ticket buttons across restarts.
+- **Moderation:** warn, warnings, timeout, kick, ban, unban, purge, lock, unlock and slowmode, with permission and role hierarchy checks.
+- **Community:** welcome/goodbye, autorole, bug/idea feedback, partnership submissions/reviews and basic automod.
+- **Protection:** Audit-log correlation for channel/role create/delete, member kicks and bans, configurable event threshold/window and timeout response.
+- **Logging:** Member, message, voice, moderation, ticket and protection activity routed to the configured log channel.
+- **Persistence:** SQLite at `data/bloomcode.sqlite3`; additive schema migrations preserve existing data.
 
 ## Quick start
 
-Python 3.10 or newer is required (Python 3.11+ recommended).
+Python 3.11 or newer is recommended.
 
 ```bash
 python -m venv .venv
 # Linux/macOS
 source .venv/bin/activate
-# Windows PowerShell: .venv\\Scripts\\Activate.ps1
-
+# Windows PowerShell
+.venv\\Scripts\\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Put your bot token in `.env`, then start:
+Set `DISCORD_TOKEN` in `.env`, then run:
 
 ```bash
 python main.py
 ```
 
-For development, set `GUILD_ID` in `.env` to your test server ID. Commands sync to that server and update quickly. For production, leave `GUILD_ID` empty to sync globally; global command propagation can take time.
+For fast slash-command registration in a test server, set `GUILD_ID`. Leave it empty for global registration.
 
-## Environment variables
+## Environment
 
-| Variable | Required | Description |
-|---|---|---|
-| `DISCORD_TOKEN` | Yes | Bot token from Discord Developer Portal. |
-| `GUILD_ID` | No | Optional development server ID for fast slash-command sync. |
-| `LOG_LEVEL` | No | Python logging level; defaults to `INFO`. |
+| Variable | Required | Purpose |
+|---|---:|---|
+| `DISCORD_TOKEN` | Yes | Discord bot token. |
+| `GUILD_ID` | No | Optional development guild ID for fast command sync. |
+| `LOG_LEVEL` | No | Python log level; defaults to `INFO`. |
 
-Never commit `.env`, bot tokens or other credentials.
+Never commit `.env` or credentials. The bot has no dashboard, web control panel, or password-based management surface.
 
-## Discord Developer Portal setup
+## Developer Portal setup
 
-1. Create a Discord application and add a **Bot** user.
-2. Copy the bot token into `.env` as `DISCORD_TOKEN`.
-3. Under **Bot → Privileged Gateway Intents**, enable:
-   - **Server Members Intent** — join/leave events and autorole.
-   - **Message Content Intent** — `?` prefix commands and basic automod.
-4. Under **OAuth2 → URL Generator**, select `bot` and `applications.commands`.
-5. Invite it with only the permissions your chosen features require. A practical baseline:
-   - View Channels, Send Messages, Embed Links, Read Message History
-   - Manage Server, Manage Messages, Manage Channels, Manage Roles
-   - Moderate Members, Kick Members, Ban Members
-   - View Audit Log, Attach Files
-6. Place the bot's highest role above roles it must assign or moderate. Do not give it Administrator unless you have a separate operational reason.
-
-`Manage Channels` is required for ticket creation, channel locks and slowmode. `Manage Roles` is required for autorole. `View Audit Log` is required for anti-nuke monitoring. Discord role hierarchy still applies even when a permission is granted.
+1. Create a Discord application and add a Bot user.
+2. Add the token to `.env` as `DISCORD_TOKEN`.
+3. Enable **Server Members Intent** and **Message Content Intent**. The latter is required for `?` prefix commands and basic automod.
+4. Invite with `bot` and `applications.commands` scopes.
+5. Grant only required permissions: View Channels, Send Messages, Read Message History, Embed Links (for third-party compatibility), Attach Files, Manage Channels, Manage Messages, Manage Roles, Moderate Members, Kick Members, Ban Members and View Audit Log. Voice channel status additionally needs Manage Channels.
+6. Place the bot's highest role above roles it needs to assign or moderate. Do not grant Administrator by default.
 
 ## Commands
 
-All supported hybrid commands have both prefix and slash forms. Prefix is `?`.
-
-| Command | Purpose |
+| Command | Description |
 |---|---|
-| `?panel` / `/panel` | Staff control panel |
-| `?help` / `/help` | Command overview |
-| `?ping` / `/ping` | Latency |
-| `?role @member @role` | Assign a role with hierarchy checks |
-| `?warn @member [reason]` | Record a warning |
-| `?warnings @member` | View recent warnings |
-| `?timeout @member 10m [reason]` | Timeout, duration `s/m/h/d`, maximum 28 days |
-| `?kick @member [reason]` | Kick |
-| `?ban @member [reason]` | Ban |
-| `?purge 1-100` | Delete recent messages |
-| `?lock` / `?unlock` | Lock/unlock current text channel |
-| `?slowmode 0-21600` | Set slowmode seconds |
-| `?welcome #channel` | Set welcome channel |
-| `?goodbye #channel` | Set goodbye channel |
-| `?autorole @role` | Set autorole; omit role to disable |
-| `?ticket-panel` | Publish configured support ticket panel |
-| `?feedback bug/idea <details>` | Submit a BloomCode bug report or feature idea |
-| `?partner <invite> <description>` | Submit partnership request |
-| `?partners` | List pending partnership requests |
-| `?partner-review <id> approve/reject` | Review partnership request |
-| `?antinuke true/false [threshold]` | Configure anti-nuke monitoring |
-| `?automod true/false` | Toggle basic automod |
-| `?vcstatus <text>` | Set status for the voice channel you joined |
+| `?info` / `/info` | BloomCode product information centre. |
+| `?panel` / `/panel` | Staff control centre. |
+| `?help`, `?ping` | Help and latency. |
+| `?warn`, `?warnings` | Persistent warnings. |
+| `?timeout @member 10m [reason]` | Timeout, maximum 28 days. |
+| `?kick`, `?ban`, `?unban <user_id>` | Member moderation. |
+| `?purge 1-100` | Delete recent messages. |
+| `?lock`, `?unlock`, `?slowmode 0-21600` | Channel moderation. |
+| `?welcome #channel`, `?goodbye #channel` | Configure member messages. |
+| `?autorole @role` | Set autorole; omit role to disable. |
+| `?ticket-panel` | Publish the support ticket entry point. |
+| `?feedback bug/idea <details>` | Submit product feedback. |
+| `?partner <invite> <description>` | Submit partnership request. |
+| `?partners`, `?partner-review <id> approve/reject` | Staff partnership review. |
+| `?antinuke true/false [threshold]` | Configure anti-nuke monitoring. |
+| `?automod true/false` | Toggle basic automod. |
+| `?vcstatus <text>` | Set status for the voice channel you joined. |
 
-`?panel` requires Manage Server, Manage Messages or Administrator. Other commands have their own permission checks. Ticket buttons additionally check ticket ownership or staff permissions.
+Slash equivalents are registered for hybrid commands. Discord may take time to propagate global commands.
 
-## Staff panel setup
+## Ticket setup and workflow
 
-1. Invite the bot and enable the required intents.
-2. Run `?panel` or `/panel` as server staff.
-3. Use the setup buttons to configure welcome, goodbye, log and feedback channels, plus autorole.
-4. Configure the ticket category and support role, then publish the ticket panel.
-5. Use Protection settings to toggle anti-nuke and automod. Configure the anti-nuke threshold with `?antinuke true 3`.
+1. Run `/panel` or `?panel` with staff permissions.
+2. Configure a ticket category, support staff role and (recommended) transcript text channel.
+3. Publish the ticket panel.
+4. A member chooses a category, then submits a subject and details in a modal.
+5. The bot creates a private channel for the opener, configured support role and bot.
+6. Support staff can claim/unclaim. The opener or staff can request closure; a confirmation view offers confirm/cancel.
+7. The bot builds an escaped HTML transcript, redacts common credential patterns, links Discord attachments and attempts delivery to the transcript channel and the opener by DM.
+8. If transcript delivery fails, the ticket is retained. The database is marked closed only after the channel is deleted successfully.
 
-The panel is a staff control surface; it does not grant permissions to users who do not already have the relevant server permissions.
+Transcript limitations: Discord-hosted attachment links are referenced, not copied into the HTML; embed contents and attachment bytes are not mirrored. Only the latest 500 messages are included. DM delivery may fail when a member blocks DMs. Configure a transcript channel to ensure staff receive a copy.
 
-## BloomCode community setup suggestions
+Persistent ticket panel and ticket controls use stable custom IDs and are registered during startup. Ephemeral category/modal/confirmation interactions are intentionally temporary.
 
-The bot does not create or rename channels automatically. Consider organizing the server around:
-- Start here / announcements / rules
-- General developer chat
-- Editor help and language-specific help
-- Termux and runtime support
-- Git and GitHub
-- Rich Presence
-- Project showcases
-- Bug reports and feature requests
-- Private support tickets
+## Protection limitations
 
-Encourage members to redact tokens, passwords, private keys and `.env` contents before posting code or logs. BloomCode's app documentation explicitly treats these as sensitive data.
+Anti-nuke monitoring is **reactive**: Discord events and audit-log entries arrive after actions. The bot can correlate a recent executor and respond after a configured threshold, but it cannot guarantee prevention of the first action, restore deleted channels/roles/messages/webhooks, or recover a server to a prior state. It excludes the server owner and bots, but it does not currently provide a separate trusted-role allowlist. Test only in a development server first.
 
-## Source project adaptation
+Automod is basic, not AI moderation. It checks repeated identical messages, mass mentions and unapproved Discord invite links. It does not inspect attachments, images or code semantics.
 
-The original supplied Discord bot was implemented in TypeScript with discord.js. This delivery is a separate Python implementation, not a rename or direct port. Useful patterns were retained and adapted: moderation hierarchy checks, private tickets and transcripts, persistent guild settings, audit logging, autorole and audit-log-based server protection.
+## Components V2 notes
 
-Removed systems include:
-- Economy, wallets, daily rewards, payments, leaderboards and gambling/mines games
-- Old bot branding, fixed server/channel IDs and server-specific copy
-- Supabase-specific settings and audit storage
-- The old JavaScript/Components V2 implementation
-- External AI moderation provider integration and old server-specific moderation rules
-- Old welcome artwork and unrelated game/community features
-
-## Important limitations and configuration
-
-- **Anti-nuke is reactive.** Discord audit-log events are received after an action. This implementation correlates channel/role create-delete events and member kick/ban events to audit-log targets, then can timeout an identified executor after the configured threshold. It does not restore deleted channels, roles, messages or webhooks, and it cannot guarantee prevention of the first action.
-- **Automod is intentionally basic.** It checks repeated identical messages, mass mentions and Discord invite links (the official BloomCode invite is allowed). It is not AI moderation and does not inspect images, audio or attachments. Staff with Manage Messages/Administrator are exempt.
-- **Ticket transcripts are text-only.** They include up to the latest 500 messages, redact common token/private-key patterns, and do not archive attachment contents or embeds in full. The transcript channel is optional.
-- **Partnership approval is a recorded review workflow.** It does not automatically grant roles or publish an endorsement.
-- **Voice utility sets channel status only.** The bot does not join voice, stream audio or record conversations.
-- SQLite is local to the running host. Persist the `data/` directory across redeployments/backups.
+The bot requires `discord.py>=2.6.0` for `LayoutView`, `Container`, `TextDisplay`, `Separator` and V2 action rows. V2 messages are sent using LayoutView rather than embeds. Ticket and information panels use neutral Discord-native components without an accent colour strip.
 
 ## Deployment
 
-### Generic VPS / Python host
+### Python host
 
 ```bash
 pip install -r requirements.txt
 python main.py
 ```
 
-Use a process manager such as systemd, Supervisor or the hosting provider's worker service. Keep `.env` private and persist `data/`.
+Persist the `data/` directory between restarts and redeployments.
 
 ### Docker
 
 ```bash
 docker build -t bloomcode-bot .
-docker run -d --name bloomcode-bot --restart unless-stopped \
+docker run -d --name bloomcode-bot --restart unless-stopped \\
   --env-file .env -v bloomcode-data:/app/data bloomcode-bot
 ```
 
-## Development checks
+## Tests and known limits
+
+Run:
 
 ```bash
 python -m compileall -q .
 python -m unittest discover -s tests -v
 ```
 
-The included tests cover SQLite persistence and core database workflows. Discord gateway/API behaviour still needs an actual test server and a real bot application; do not test moderation or anti-nuke in a production community first.
+The automated tests cover SQLite configuration, warnings, partnership state, ticket metadata/claim state, secret redaction and HTML escaping. A live Discord gateway, command sync, permissions, channel creation, real transcript delivery and actual Components V2 rendering were **not testable in this build environment** because the `discord.py` dependency could not be installed here and no Discord bot token/server was provided. Those must be validated in a private test guild before production use.
+
+## Source and scope
+
+This ZIP was based on the supplied BloomCode Python bot archive and the supplied BloomCode 1.0.0 APK. The separate original technical-reference bot ZIP was not present in the uploads, so this is not a verified port of that bot's original ticket, anti-nuke or recovery architecture. No legacy branding, hardcoded server IDs, dashboard or economy/gambling systems are included. The Android APK was inspected as a reference and was not modified.

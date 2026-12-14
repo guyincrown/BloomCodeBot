@@ -1,10 +1,13 @@
 from __future__ import annotations
 import re
+import time
+from datetime import timedelta
 import discord
 from discord.ext import commands
 from discord import app_commands
 from ..checks import send_log
-from ..views import TicketPanelView
+from ..views import TicketPanelView, v2_view
+from ..security import redact_sensitive
 
 INVITE_RE = re.compile(r"(?:discord\.gg/|discord(?:app)?\.com/invite/)([A-Za-z0-9-]+)", re.I)
 ALLOWED_INVITES = {"a5MYaZCCdk"}  # Official BloomCode community invite
@@ -12,7 +15,7 @@ ALLOWED_INVITES = {"a5MYaZCCdk"}  # Official BloomCode community invite
 class Community(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.recent_messages: dict[tuple[int,int], tuple[str,int]] = {}
+        self.recent_messages: dict[tuple[int,int], tuple[str,int,float]] = {}
 
     @commands.hybrid_command(name="welcome", description="Set the welcome channel.")
     @commands.has_permissions(manage_guild=True)
@@ -47,9 +50,7 @@ class Community(commands.Cog):
         staff_role = ctx.guild.get_role(cfg.get("ticket_staff_role_id") or 0)
         if not isinstance(category, discord.CategoryChannel) or not staff_role:
             return await ctx.send("Configure the ticket category and staff role using `?panel` first.")
-        embed = discord.Embed(title="BloomCode support",
-            description="Need help with the code editor, language support, Termux, Git/GitHub, Rich Presence, project management or another app feature? Open a private ticket.")
-        await ctx.send(embed=embed, view=TicketPanelView(self.bot))
+        await ctx.send(view=TicketPanelView(self.bot))
 
 
     @commands.hybrid_command(name="feedback", description="Submit a BloomCode bug report or feature idea.")
@@ -66,13 +67,9 @@ class Community(commands.Cog):
         channel = ctx.guild.get_channel(cfg.get("feedback_channel_id") or 0)
         if not isinstance(channel, discord.TextChannel):
             return await ctx.send("The feedback channel has not been configured yet. Please contact staff.")
-        embed = discord.Embed(
-            title=f"BloomCode {('bug report' if kind == 'bug' else 'feature idea')}",
-            description=details,
-            timestamp=discord.utils.utcnow())
-        embed.add_field(name="Submitted by", value=f"{ctx.author.mention} (`{ctx.author.id}`)")
         try:
-            await channel.send(embed=embed)
+            await channel.send(view=v2_view(f"BloomCode {('bug report' if kind == 'bug' else 'feature idea')}",
+                f"{redact_sensitive(details)}\n\nSubmitted by: {ctx.author.mention} (`{ctx.author.id}`)"), allowed_mentions=discord.AllowedMentions.none())
             await ctx.send("Your feedback was submitted. Please do not include passwords, tokens, private keys or `.env` values.")
         except discord.Forbidden:
             await ctx.send("I cannot post in the configured feedback channel. Staff should check my channel permissions.")
@@ -88,13 +85,13 @@ class Community(commands.Cog):
             return await ctx.send("Provide a valid Discord invite URL.")
         if not 10 <= len(description) <= 1000:
             return await ctx.send("Description must be between 10 and 1000 characters.")
+        description = redact_sensitive(description)
         item_id = self.bot.db.add_partnership(ctx.guild.id, ctx.author.id, invite, description)
         cfg = self.bot.db.config(ctx.guild.id)
         log_channel = ctx.guild.get_channel(cfg.get("log_channel_id") or 0)
         if isinstance(log_channel, discord.TextChannel):
-            await log_channel.send(embed=discord.Embed(
-                title=f"Partnership request #{item_id}",
-                description=f"Applicant: {ctx.author.mention}\nInvite: {invite}\nDescription: {description}"))
+            await log_channel.send(view=v2_view(f"Partnership request #{item_id}",
+                f"Applicant: {ctx.author.mention}\nInvite: {invite}\nDescription: {description}"), allowed_mentions=discord.AllowedMentions.none())
         await ctx.send(f"Partnership request **#{item_id}** submitted for staff review.")
 
     @commands.hybrid_command(name="partners", description="List pending partnership requests.")
@@ -102,11 +99,8 @@ class Community(commands.Cog):
     async def partners(self, ctx):
         rows = self.bot.db.pending_partnerships(ctx.guild.id)
         if not rows: return await ctx.send("There are no pending partnership requests.")
-        embed = discord.Embed(title="Pending partnerships")
-        for row in rows[:10]:
-            embed.add_field(name=f"#{row['id']} · <@{row['applicant_id']}>",
-                value=f"{row['invite_url']}\n{row['description'][:300]}\nApprove: `?partner-review {row['id']} approve`", inline=False)
-        await ctx.send(embed=embed)
+        body = "\n\n".join(f"**#{row['id']}** · <@{row['applicant_id']}>\n{row['invite_url']}\n{row['description'][:300]}\nReview: `?partner-review {row['id']} approve/reject`" for row in rows[:10])
+        await ctx.send(view=v2_view("Pending partnerships", body), ephemeral=ctx.interaction is not None)
 
     @commands.hybrid_command(name="partner-review", description="Approve or reject a partnership request.")
     @app_commands.describe(request_id="Request number", decision="approve or reject")
@@ -134,12 +128,8 @@ class Community(commands.Cog):
             except discord.HTTPException: pass
         channel = member.guild.get_channel(cfg.get("welcome_channel_id") or 0)
         if isinstance(channel, discord.TextChannel):
-            embed = discord.Embed(title="Welcome to BloomCode",
-                description=f"Welcome {member.mention}! This is the community for the BloomCode Android IDE.\n\nGet help with the editor, languages, Termux, GitHub and Discord Rich Presence. Please keep tokens and private credentials out of public channels.",
-                timestamp=discord.utils.utcnow())
-            embed.set_thumbnail(url=member.display_avatar.url)
-            embed.set_footer(text=f"Member {member.guild.member_count}")
-            try: await channel.send(embed=embed)
+            try: await channel.send(view=v2_view("Welcome to BloomCode",
+                f"Welcome {member.mention}! This is the community for the BloomCode Android IDE.\n\nGet help with the editor, Termux, GitHub and Discord Rich Presence. Please keep tokens and private credentials out of public channels.\n\nMember count: {member.guild.member_count}"))
             except discord.HTTPException: pass
         await send_log(member.guild, self.bot.db, "Member joined",
                        f"{member.mention} joined the BloomCode community.")
@@ -148,12 +138,11 @@ class Community(commands.Cog):
     async def on_member_remove(self, member: discord.Member):
         protection = self.bot.get_cog("Protection")
         if protection:
-            await protection.inspect_audit(member.guild, discord.AuditLogAction.kick)
+            await protection.inspect_audit(member.guild, discord.AuditLogAction.kick, member.id)
         cfg = self.bot.db.config(member.guild.id)
         channel = member.guild.get_channel(cfg.get("goodbye_channel_id") or 0)
         if isinstance(channel, discord.TextChannel):
-            try: await channel.send(embed=discord.Embed(
-                title="Member left", description=f"**{discord.utils.escape_markdown(str(member))}** has left the BloomCode community."))
+            try: await channel.send(view=v2_view("Member left", f"**{discord.utils.escape_markdown(str(member))}** has left the BloomCode community."))
             except discord.HTTPException: pass
         await send_log(member.guild, self.bot.db, "Member left",
                        f"{discord.utils.escape_markdown(str(member))} (`{member.id}`) left the server.")
@@ -210,6 +199,31 @@ class Community(commands.Cog):
         if not after.guild or before.content == after.content or after.author.bot: return
         await send_log(after.guild, self.bot.db, "Message edited",
             f"Author: {after.author.mention}\nChannel: {after.channel.mention}\nMessage content is not copied to logs.")
+
+    @commands.Cog.listener()
+    async def on_guild_role_update(self, before: discord.Role, after: discord.Role):
+        if before.name != after.name or before.permissions != after.permissions or before.position != after.position:
+            await send_log(after.guild, self.bot.db, "Role updated",
+                f"Role: {after.mention} (`{after.id}`)\nName: {discord.utils.escape_markdown(before.name)} → {discord.utils.escape_markdown(after.name)}\nPosition: {before.position} → {after.position}")
+
+    @commands.Cog.listener()
+    async def on_guild_channel_update(self, before, after):
+        changes = []
+        if before.name != after.name: changes.append(f"Name: {before.name} → {after.name}")
+        if getattr(before, "category_id", None) != getattr(after, "category_id", None): changes.append("Category changed")
+        if changes:
+            await send_log(after.guild, self.bot.db, "Channel updated", f"Channel: {after.mention}\n" + "\n".join(changes))
+
+    @commands.Cog.listener()
+    async def on_member_update(self, before: discord.Member, after: discord.Member):
+        if before.roles != after.roles:
+            old = {r.id for r in before.roles}; new = {r.id for r in after.roles}
+            added = [r.mention for r in after.roles if r.id not in old]
+            removed = [r.mention for r in before.roles if r.id not in new]
+            detail = f"Member: {after.mention}"
+            if added: detail += "\nAdded: " + ", ".join(added)
+            if removed: detail += "\nRemoved: " + ", ".join(removed)
+            await send_log(after.guild, self.bot.db, "Member roles updated", detail)
 
     @commands.Cog.listener()
     async def on_voice_state_update(self, member, before, after):

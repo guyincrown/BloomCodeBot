@@ -32,7 +32,8 @@ async def send_log(guild: discord.Guild, db, title: str, description: str):
     if not isinstance(channel, (discord.TextChannel, discord.Thread)):
         return
     try:
-        await channel.send(embed=discord.Embed(title=title, description=description,
-                                               timestamp=discord.utils.utcnow()))
+        from .views import v2_view
+        from .security import redact_sensitive
+        await channel.send(view=v2_view(title, redact_sensitive(description)), allowed_mentions=discord.AllowedMentions.none())
     except discord.HTTPException:
         pass
