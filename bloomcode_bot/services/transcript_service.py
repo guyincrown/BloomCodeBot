@@ -51,6 +51,16 @@ def _embed_summary(message) -> str:
     return "".join(blocks)
 
 
+def _component_text(components) -> list[str]:
+    texts = []
+    for component in components or []:
+        content = getattr(component, "content", None)
+        if isinstance(content, str):
+            texts.append(content)
+        texts.extend(_component_text(getattr(component, "children", None)))
+    return texts
+
+
 async def build_html_transcript(channel, limit: int | None = None) -> str:
     """Fetch messages oldest-first. `limit=None` includes the full available channel history."""
     records = []
@@ -74,6 +84,9 @@ async def build_html_transcript(channel, limit: int | None = None) -> str:
         content = html.escape(redact_sensitive(str(content_source or ""))).replace("\n", "<br>")
         if getattr(message, "edited_at", None):
             content += '<span class="edited"> (edited)</span>'
+        panel = "\n".join(_component_text(getattr(message, "components", None)))
+        if panel:
+            content += "<div>" + html.escape(redact_sensitive(panel)).replace("\n", "<br>") + "</div>"
         content += _embed_summary(message)
         content += _attachment_links(message)
         if not content:

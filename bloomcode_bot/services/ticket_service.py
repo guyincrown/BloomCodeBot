@@ -22,7 +22,7 @@ class TicketService:
         """Deliver a complete HTML transcript before the caller removes the ticket channel."""
         html = await build_html_transcript(channel, limit=None)
         payload = html.encode("utf-8")
-        if len(payload) > 24 * 1024 * 1024:
+        if len(payload) > guild.filesize_limit:
             return False, "The transcript exceeds Discord's upload limit."
 
         filename = f"bloomcode-ticket-{channel.id}.html"

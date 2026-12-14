@@ -5,7 +5,8 @@ import logging
 
 import discord
 from discord.ui import (
-    ActionRow, Button, Container, Label, LayoutView, Modal, Select, Separator, TextDisplay, TextInput,
+    ActionRow, Button, ChannelSelect, Container, Label, LayoutView, Modal, RoleSelect, Select,
+    Separator, TextDisplay, TextInput,
 )
 
 from .checks import send_log
@@ -13,91 +14,34 @@ from .security import redact_sensitive
 
 
 INFO_SECTIONS = {
-    "overview": (
-        "BloomCode at a glance",
-        "BloomCode is an Android coding IDE built with Kotlin and Jetpack Compose. The supplied Android project identifies package `com.bloomcode.ide`; its current Gradle source reports version 1.0.11 (versionCode 12). This Discord bot is a separate community service, not part of the Android app.",
-    ),
-    "editor": (
-        "Code editor",
-        "The app includes a code editor with syntax highlighting, line numbers, tabs, autocomplete, auto-indent, bracket matching, auto-close, find/replace (including regex), undo/redo, formatting, and editor font/size/tab/wrap settings. The source README lists no debugger, no code folding, and no language server protocol.",
-    ),
-    "languages": (
-        "Languages and file types",
-        "The documented editor/highlighting table lists syntax highlighting for JavaScript, HTML, CSS, TypeScript, Python, Java, Kotlin, C, C++, JSON and Markdown. Completion is available for the first group of code languages but not JSON/Markdown. The new-file picker also offers Go, Rust, PHP, Ruby, Dart, Swift, Lua, Shell, SQL, YAML, XML, Discord bot templates and package/config files; other file types are editable as plain text. This is not a promise that every language has an execution runtime.",
-    ),
-    "projects": (
-        "Projects and files",
-        "Create, rename and delete projects. Manage files and folders, including create, rename, move and delete operations. Projects can be imported/exported as ZIP archives or folders. The app also has file templates and project-level storage.",
-    ),
-    "terminal": (
-        "Built-in terminal",
-        "BloomCode includes an Android shell terminal using `/system/bin/sh` and Android toybox tools, with the open project as its working directory. It supports command history, Ctrl+C, `cd`, `export`, pipes and redirects. Android does not ship Node, npm, Python, pip or compilers in this terminal.",
-    ),
-    "termux": (
-        "Termux runtime",
-        "The app integrates with Termux for external runtimes. Its documented guided setup installs Node.js, Python and Git in Termux. JavaScript can run with Node through Termux. The app exports a project copy for a Termux session and can bring changed files back; `.env` files, private keys and credential files are excluded from that copy.",
-    ),
-    "html": (
-        "HTML preview",
-        "HTML files can be opened in the app's WebView preview. The source does not claim that HTML preview is a full browser or that arbitrary server-side code runs there.",
-    ),
-    "git": (
-        "Git",
-        "The app includes built-in JGit operations: init, clone, status, diff, stage/unstage, commit, push, pull, fetch, branches and history. GitHub credentials are managed in the app's Git settings.",
-    ),
-    "github": (
-        "GitHub Hub",
-        "The Hub includes GitHub account sign-in/token setup, repository browsing and management, remote file edits, commits, branches and pull-request workflows. Availability depends on the signed-in account and repository permissions.",
-    ),
-    "actions": (
-        "GitHub Actions",
-        "The app includes Actions run/job/log views, search and filtering, re-run failed jobs and cancel-run actions. Repository Actions secrets can be uploaded using public-key encryption; GitHub does not return existing secret values.",
-    ),
-    "pages": (
-        "Releases and GitHub Pages",
-        "The app includes GitHub Releases and Pages screens, including Pages enablement/status and custom-domain settings. Whether an operation is available depends on the repository and GitHub permissions.",
-    ),
-    "hub": (
-        "GitHub Hub and roadmap",
-        "Hub Phase 1 source includes GitHub Device Flow/token sign-in, repository browsing/editing, branches and pull requests, Actions runs/jobs/logs, Pages, Releases, Actions secrets, code search, TODO-to-issue and notifications/offline commit queue. In `HubScreen.kt`, the Bot and Server sections fall through to a 'not built yet' placeholder. Bot hosting is Phase 2 and not built; hunk staging, conflict resolver and diff review are Phase 3 and not built. This Discord bot is not an in-app hosting integration.",
-    ),
-    "security": (
-        "Secret Guard",
-        "The app includes Secret Guard for local and GitHub commits. It scans for likely credentials and sensitive file names, can block a commit, and displays masked findings. Sensitive files such as `.env` variants, keys and credential files are excluded from the Termux project copy. Never post tokens, passwords, private keys or `.env` values in Discord.",
-    ),
-    "presence": (
-        "Discord Rich Presence — source status",
-        "The source contains a Rich Presence engine, settings, privacy composition and a native Discord Social SDK bridge for IDE, terminal, GitHub and build activity. The RPC setup document explicitly says the shipped native code path has not been run against a Discord client and that display is not verified on a device. The app README also lists background idle presence as not yet built. Treat live presence as unverified until tested on-device.",
-    ),
-    "profiles": (
-        "Profiles — source status",
-        "The supplied source contains `ProfileScreen.kt` and `ProfileStore`, with code for local profile creation, switching and editing, profile-specific settings and optional Google sign-in. HubScreen routes to the Profile section. However, the same app README also lists profiles as 'not yet built' in its Hub status note. The code is present, but the README is internally inconsistent; verify the exact release build before treating this as a shipped feature.",
-    ),
-    "backups": (
-        "Backups — source status",
-        "The source contains `BackupManager`, `BackupWorker` and backup/restore controls in `ProfileScreen.kt`: ZIP backup/restore, optional passphrase-encrypted secrets and Google Drive backup code. The app README also lists backups as 'not yet built' in its Hub status note, so release status is inconsistent. The README says Google sign-in/Drive backup works only in the release build with its registered SHA-1; debug builds fail OAuth error 10, and Google cloud backups never include secrets.",
-    ),
-    "limitations": (
-        "Documented limitations",
-        "The app README states: files over 2 MB and binary files are not opened in the editor; highlighting is skipped above 200k characters; there is no code folding, debugger or LSP. Python/Java/C/C++/Kotlin runtimes are not shipped; JavaScript execution uses Termux and HTML is previewed in WebView. Bot hosting and several advanced Git workflows are not built. The README contains conflicting status notes for profiles/backups, which are described separately in this information menu.",
-    ),
-    "links": (
-        "Official project links",
-        "Website: https://guyincrown.github.io/BloomCode\nAndroid repository: https://github.com/guyincrown/BloomCode\nCommunity invite: https://discord.gg/a5MYaZCCdk\nDeveloper credit in the supplied app README: guyincrown (or isdivreal).",
-    ),
+    "overview": ("Overview", "BloomCode is a coding IDE for Android, built with Kotlin and Jetpack Compose. Write code, manage projects and work with Git from your phone."),
+    "editor": ("Code editor", "Syntax highlighting, line numbers, tabs, autocomplete, auto-indent, bracket matching, find and replace (with regex), undo/redo and formatting. Font, size, tab width and wrapping are adjustable.\n\nNot included yet: debugger, code folding and language server support."),
+    "languages": ("Languages", "Highlighting for JavaScript, TypeScript, HTML, CSS, Python, Java, Kotlin, C, C++, JSON and Markdown. Many other file types can be created and edited as plain text.\n\nHighlighting a language does not mean it can be run in the app."),
+    "projects": ("Projects and files", "Create, rename and delete projects, organise files and folders, start from templates, and import or export ZIP archives and folders."),
+    "terminal": ("Terminal", "A built-in Android shell with command history, pipes, redirects and Ctrl+C. It opens in your project folder. Node, Python and compilers are not part of it; use Termux for those."),
+    "termux": ("Termux", "Guided setup installs Node.js, Python and Git in Termux. JavaScript runs through Node. `.env` files, private keys and credentials are left out of the project copy sent to Termux."),
+    "html": ("HTML preview", "Preview HTML files inside the app. It is a WebView preview, not a full browser or a server."),
+    "git": ("Git", "Init, clone, status, diff, stage, commit, push, pull, fetch, branches and history. Add your GitHub credentials in Git settings."),
+    "github": ("GitHub", "Sign in to browse and manage repositories, edit remote files, commit, branch and open pull requests. What you can do depends on your repository permissions."),
+    "actions": ("GitHub Actions", "View runs, jobs and logs, re-run failed jobs, cancel runs and upload repository secrets."),
+    "pages": ("Releases and Pages", "Manage GitHub Releases and GitHub Pages, including custom domains."),
+    "security": ("Secret Guard", "Scans commits for likely credentials and sensitive files, can block the commit and masks what it finds. Never post tokens, passwords or `.env` values in Discord."),
+    "presence": ("Rich Presence (experimental)", "Shows your editor, terminal, GitHub and build activity on Discord. It has not been verified on a device yet, so expect problems."),
+    "profiles": ("Profiles and backups (preview)", "Local profiles and ZIP backup/restore with optional encrypted secrets are in development and may differ between builds. Google Drive backup needs a release build and never includes secrets."),
+    "limitations": ("Known limitations", "Files over 2 MB and binary files do not open in the editor. Highlighting turns off above 200k characters. No debugger, code folding or LSP. Bot hosting and advanced Git tools (hunk staging, conflict resolver, diff review) are not built yet."),
+    "links": ("Links", "[Website](https://guyincrown.github.io/BloomCode)\n[Android repository](https://github.com/guyincrown/BloomCode)\n[Discord community](https://discord.gg/a5MYaZCCdk)\nDeveloper: guyincrown (isdivreal)"),
 }
 
 PANEL_SECTIONS = {
-    "overview": ("Staff control centre", "Manage the BloomCode community from Discord. Each control checks permissions again when used; opening this panel does not grant access."),
-    "general": ("General", "Configure welcome and goodbye destinations, feedback routing, logs and automatic member roles."),
-    "moderation": ("Moderation", "Use the moderation commands. Member role hierarchy and the bot's own role hierarchy are checked before action."),
-    "protection": ("Server protection", "Configure audit-log based anti-nuke detection, trusted executors and basic automod. Detection is reactive; recovery is best-effort and subject to Discord permissions."),
-    "tickets": ("Support tickets", "Configure the private ticket category, support role and transcript destination. Publish the public support panel after setup."),
-    "community": ("Community", "Welcome/goodbye, autorole, product feedback, project showcases, announcements and community partnership workflows."),
-    "logging": ("Logging", "Set the channel used for moderation, ticket, protection and community audit messages. Message content and credentials are not copied into ordinary message logs."),
-    "partnerships": ("Partnerships", "Review pending community partnership requests submitted with `?partner` or `/partner`."),
-    "staff": ("Staff tools", "Staff-only controls use Manage Server, Manage Roles, moderation permissions or the configured support role as appropriate."),
-    "configuration": ("Configuration", "Setup changes require Manage Server. Autorole changes additionally require Manage Roles."),
+    "overview": ("Staff panel", "Pick a section below, or use a quick action."),
+    "general": ("General", "Welcome and goodbye messages, feedback channel and autorole."),
+    "moderation": ("Moderation", "Warnings, timeouts, kicks, bans and channel controls."),
+    "protection": ("Protection", "Anti-nuke monitoring, trusted users and automod."),
+    "tickets": ("Tickets", "Set the category, support role and transcript channel, then publish the panel."),
+    "community": ("Community", "Welcome, autorole, feedback, showcases and partnerships."),
+    "logging": ("Logging", "Choose where audit messages are sent. Message content is never copied."),
+    "partnerships": ("Partnerships", "Review pending partnership requests."),
+    "configuration": ("Setup", "Every channel and role setting in one place."),
 }
 
 
@@ -141,7 +85,7 @@ class ExpiringLayoutView(LayoutView):
 class InfoSelect(Select):
     def __init__(self):
         options = [
-            discord.SelectOption(label=title, value=key, description=body.split(".")[0][:95])
+            discord.SelectOption(label=title, value=key, description=body.split(".")[0].replace("`", "")[:95])
             for key, (title, body) in INFO_SECTIONS.items()
         ]
         super().__init__(
@@ -161,16 +105,13 @@ class InfoView(LayoutView):
         super().__init__(timeout=None)
         title, body = INFO_SECTIONS.get(selected, INFO_SECTIONS["overview"])
         self.add_item(Container(
-            TextDisplay(
-                f"# BloomCode\nAn Android coding IDE and its developer community.\n\n"
-                f"**{title}**\n{body}\n\n"
-                "**Project links**\n"
-                "[Website](https://guyincrown.github.io/BloomCode) · "
-                "[Android repository](https://github.com/guyincrown/BloomCode) · "
-                "[Discord](https://discord.gg/a5MYaZCCdk)"
-            ),
+            TextDisplay(f"# BloomCode\n**{title}**\n{body}"),
             Separator(),
             ActionRow(InfoSelect()),
+            ActionRow(
+                Button(label="Website", url="https://guyincrown.github.io/BloomCode"),
+                Button(label="GitHub", url="https://github.com/guyincrown/BloomCode"),
+            ),
         ))
 
 
@@ -205,11 +146,6 @@ class StaffPanelView(LayoutView):
         ],
         "logging": [("Logs", "bc:logs")],
         "partnerships": [("Partnerships", "bc:partnerships")],
-        "staff": [
-            ("Moderation guide", "bc:moderation_help"),
-            ("Protection", "bc:protection"),
-            ("Partnerships", "bc:partnerships"),
-        ],
         "configuration": [
             ("Welcome", "bc:welcome"),
             ("Goodbye", "bc:goodbye"),
@@ -227,8 +163,7 @@ class StaffPanelView(LayoutView):
         title, body = PANEL_SECTIONS.get(section, PANEL_SECTIONS["overview"])
         children = [
             TextDisplay(
-                f"# BloomCode Bot · {title}\n{body}\n\n"
-                "Commands: `?help` / `/help` · Product information: `?info` / `/info`."
+                f"# {title}\n{body}"
             ),
             Separator(),
             ActionRow(StaffSectionSelect()),
@@ -291,74 +226,63 @@ class SetupModal(Modal):
             "ticket_setup": "Ticket configuration",
         }
         super().__init__(title=titles[kind])
+        text_only = [discord.ChannelType.text]
         if kind == "ticket_setup":
-            self.category = TextInput(placeholder="Numeric category channel ID", max_length=22)
-            self.role = TextInput(placeholder="Numeric support role ID", max_length=22)
-            self.transcript = TextInput(placeholder="Numeric text channel ID (optional)", required=False, max_length=22)
-            self.add_item(Label(text="Ticket category ID", component=self.category))
-            self.add_item(Label(text="Support staff role ID", component=self.role))
-            self.add_item(Label(text="Transcript channel ID", description="Optional; if set, transcript delivery there is required.", component=self.transcript))
+            self.category = ChannelSelect(channel_types=[discord.ChannelType.category])
+            self.role = RoleSelect()
+            self.transcript = ChannelSelect(channel_types=text_only, required=False, min_values=0)
+            self.add_item(Label(text="Ticket category", component=self.category))
+            self.add_item(Label(text="Support role", component=self.role))
+            self.add_item(Label(text="Transcript channel", description="Optional. Without it, transcripts go to the opener by DM.", component=self.transcript))
         elif kind == "autorole":
-            self.role = TextInput(placeholder="Numeric role ID or off", max_length=22)
-            self.add_item(Label(text="Autorole", component=self.role))
+            self.role = RoleSelect(required=False, min_values=0)
+            self.add_item(Label(text="Role for new members", description="Leave empty to turn autorole off.", component=self.role))
         else:
-            self.channel = TextInput(placeholder="Numeric text channel ID", max_length=22)
-            self.add_item(Label(text="Text channel ID", component=self.channel))
+            self.channel = ChannelSelect(channel_types=text_only)
+            self.add_item(Label(text="Channel", component=self.channel))
 
     async def on_submit(self, interaction: discord.Interaction):
-        if not interaction.guild or not _can_manage_panel(interaction.user, self.bot, interaction.guild):
+        if not interaction.guild or not _can_configure(interaction.user):
             return await interaction.response.send_message("Manage Server is required.", ephemeral=True)
         db, guild = self.bot.db, interaction.guild
+
+        async def reply(text):
+            await interaction.response.send_message(text, ephemeral=True)
+
         if self.kind == "autorole":
-            if not isinstance(interaction.user, discord.Member) or not interaction.user.guild_permissions.manage_roles:
-                return await interaction.response.send_message("Manage Roles is required.", ephemeral=True)
-            if self.role.value.strip().lower() == "off":
+            if not interaction.user.guild_permissions.manage_roles:
+                return await reply("Manage Roles is required.")
+            if not self.role.values:
                 db.set_config(guild.id, autorole_id=None)
-                return await interaction.response.send_message("Autorole disabled.", ephemeral=True)
-            try:
-                role_id = int(self.role.value.strip())
-            except ValueError:
-                return await interaction.response.send_message("Enter a valid role ID or `off`.", ephemeral=True)
-            role = guild.get_role(role_id)
+                return await reply("Autorole turned off.")
+            role = guild.get_role(self.role.values[0].id)
             me = guild.me
             if not me or not me.guild_permissions.manage_roles:
-                return await interaction.response.send_message("The bot needs Manage Roles to assign an autorole.", ephemeral=True)
+                return await reply("I need Manage Roles to assign an autorole.")
             if not role or role.is_default() or role.managed or role >= me.top_role:
-                return await interaction.response.send_message("Role not found or bot role hierarchy prevents assignment.", ephemeral=True)
+                return await reply("I can't assign that role. Pick a normal role below my highest role.")
             if interaction.user.id != guild.owner_id and role >= interaction.user.top_role:
-                return await interaction.response.send_message("Your highest role must be above the autorole you configure.", ephemeral=True)
-            db.set_config(guild.id, autorole_id=role_id)
-            return await interaction.response.send_message(f"Autorole set to {role.mention}.", ephemeral=True)
+                return await reply("That role must be below your highest role.")
+            db.set_config(guild.id, autorole_id=role.id)
+            return await reply(f"New members will get {role.mention}.")
 
         if self.kind == "ticket_setup":
-            try:
-                category_id = int(self.category.value.strip())
-                role_id = int(self.role.value.strip())
-                transcript_id = int(self.transcript.value.strip()) if self.transcript.value.strip() else None
-            except ValueError:
-                return await interaction.response.send_message("Enter valid numeric IDs.", ephemeral=True)
-            category = guild.get_channel(category_id)
-            role = guild.get_role(role_id)
-            transcript = guild.get_channel(transcript_id) if transcript_id else None
+            category = guild.get_channel(self.category.values[0].id)
+            role = guild.get_role(self.role.values[0].id)
+            transcript = guild.get_channel(self.transcript.values[0].id) if self.transcript.values else None
             if not isinstance(category, discord.CategoryChannel) or not role or role.is_default() or role.managed:
-                return await interaction.response.send_message("Ticket category or a normal support role was not found.", ephemeral=True)
-            if transcript_id and not isinstance(transcript, discord.TextChannel):
-                return await interaction.response.send_message("Transcript destination must be a text channel.", ephemeral=True)
+                return await reply("Pick a ticket category and a normal support role.")
             db.set_config(
                 guild.id,
-                ticket_category_id=category_id,
-                ticket_staff_role_id=role_id,
-                ticket_transcript_channel_id=transcript_id,
+                ticket_category_id=category.id,
+                ticket_staff_role_id=role.id,
+                ticket_transcript_channel_id=transcript.id if transcript else None,
             )
-            return await interaction.response.send_message("Ticket configuration saved.", ephemeral=True)
+            return await reply("Ticket settings saved. You can publish the ticket panel now.")
 
-        try:
-            channel_id = int(self.channel.value.strip())
-        except ValueError:
-            return await interaction.response.send_message("Enter a valid channel ID.", ephemeral=True)
-        channel = guild.get_channel(channel_id)
+        channel = guild.get_channel(self.channel.values[0].id)
         if not isinstance(channel, discord.TextChannel):
-            return await interaction.response.send_message("That text channel was not found.", ephemeral=True)
+            return await reply("Pick a text channel.")
         field = {
             "welcome": "welcome_channel_id",
             "goodbye": "goodbye_channel_id",
@@ -366,13 +290,14 @@ class SetupModal(Modal):
             "feedback": "feedback_channel_id",
             "showcase": "showcase_channel_id",
         }[self.kind]
-        db.set_config(guild.id, **{field: channel_id})
-        await interaction.response.send_message(f"{self.kind.title()} channel set to {channel.mention}.", ephemeral=True)
+        db.set_config(guild.id, **{field: channel.id})
+        await reply(f"{self.kind.title()} channel set to {channel.mention}.")
 
 
 class StaffActionButton(Button):
     def __init__(self, bot, label: str, custom_id: str):
-        super().__init__(label=label, custom_id=custom_id, style=discord.ButtonStyle.secondary)
+        style = discord.ButtonStyle.primary if custom_id in {"bc:ticket_setup", "bc:ticket_publish"} else discord.ButtonStyle.secondary
+        super().__init__(label=label, custom_id=custom_id, style=style)
         self.bot = bot
 
     async def callback(self, interaction: discord.Interaction):
@@ -492,7 +417,8 @@ class PartnershipDecisionButton(Button):
         row = self.bot.db.partnership(self.guild_id, self.request_id)
         if not row or row["status"] != "pending":
             return await interaction.response.send_message("This request has already been reviewed.", ephemeral=True)
-        self.bot.db.review_partnership(self.request_id, self.decision, interaction.user.id)
+        if not self.bot.db.review_partnership(self.request_id, self.decision, interaction.user.id):
+            return await interaction.response.send_message("This request has already been reviewed.", ephemeral=True)
         outcome = "approved" if self.decision == "approve" else "rejected"
         try:
             applicant = interaction.guild.get_member(row["applicant_id"]) or await self.bot.fetch_user(row["applicant_id"])
@@ -523,7 +449,7 @@ class TicketPanelView(LayoutView):
 
 class TicketOpenButton(Button):
     def __init__(self, bot):
-        super().__init__(label="Open ticket", style=discord.ButtonStyle.secondary, custom_id="bc:ticket:open")
+        super().__init__(label="Open Ticket", style=discord.ButtonStyle.primary, custom_id="bc:ticket:open")
         self.bot = bot
 
     async def callback(self, interaction: discord.Interaction):
@@ -709,9 +635,9 @@ class TicketMessageView(LayoutView):
             TextDisplay(body),
             Separator(),
             ActionRow(
-                TicketControlButton(bot, "Claim", "bc:ticket:claim"),
+                TicketControlButton(bot, "Claim", "bc:ticket:claim", discord.ButtonStyle.success),
                 TicketControlButton(bot, "Unclaim", "bc:ticket:unclaim"),
-                TicketControlButton(bot, "Close", "bc:ticket:close", discord.ButtonStyle.secondary),
+                TicketControlButton(bot, "Close", "bc:ticket:close", discord.ButtonStyle.primary),
             ),
         ))
 
@@ -720,9 +646,9 @@ class TicketCloseConfirmView(ExpiringLayoutView):
     def __init__(self, bot):
         super().__init__(timeout=90)
         self.add_item(Container(
-            TextDisplay("# Close this ticket?\nThe ticket remains open if the required transcript delivery fails."),
+            TextDisplay("# Close this ticket?\nA transcript is saved first. If it cannot be delivered, the ticket stays open."),
             ActionRow(
-                TicketControlButton(bot, "Confirm close", "bc:ticket:confirm_close", discord.ButtonStyle.secondary),
+                TicketControlButton(bot, "Confirm close", "bc:ticket:confirm_close", discord.ButtonStyle.danger),
                 TicketControlButton(bot, "Cancel", "bc:ticket:cancel_close", discord.ButtonStyle.secondary),
             ),
         ))
@@ -733,9 +659,9 @@ class TicketControlsView(LayoutView):
     def __init__(self, bot):
         super().__init__(timeout=None)
         self.add_item(Container(ActionRow(
-            TicketControlButton(bot, "Claim", "bc:ticket:claim"),
+            TicketControlButton(bot, "Claim", "bc:ticket:claim", discord.ButtonStyle.success),
             TicketControlButton(bot, "Unclaim", "bc:ticket:unclaim"),
-            TicketControlButton(bot, "Close", "bc:ticket:close", discord.ButtonStyle.secondary),
+            TicketControlButton(bot, "Close", "bc:ticket:close", discord.ButtonStyle.primary),
         )))
 
 
@@ -825,23 +751,24 @@ class TicketControlButton(Button):
 
             try:
                 await channel.delete(reason=f"BloomCode ticket closed by {interaction.user}")
+            except discord.NotFound:
+                pass
             except (discord.Forbidden, discord.HTTPException):
                 self.bot.db.reopen_ticket(channel.id)
                 return await interaction.followup.send(
-                    "The transcript was delivered, but Discord would not delete the ticket channel. The ticket remains recorded as open.",
+                    "The transcript was saved, but I couldn't delete this channel. Check Manage Channels.",
                     ephemeral=True,
                 )
 
             self.bot.db.close_ticket(channel.id)
             await send_log(
                 guild, self.bot.db, "Ticket closed",
-                f"Ticket channel `#{channel.name}` · opener <@{row['opener_id']}> · closed by {interaction.user.mention} · transcript delivered.",
+                f"`#{channel.name}` · opener <@{row['opener_id']}> · closed by {interaction.user.mention} · transcript delivered.",
             )
-            await interaction.followup.send("Ticket closed. The transcript was delivered.", ephemeral=True)
         except Exception:
             logging.exception("Ticket closure failed for channel %s", channel.id)
             self.bot.db.reopen_ticket(channel.id)
-            await interaction.followup.send(
-                "An unexpected error interrupted closure. The ticket has been retained where possible; contact staff if the channel is missing.",
-                ephemeral=True,
-            )
+            try:
+                await interaction.followup.send("Closing failed. The ticket is still open; please try again.", ephemeral=True)
+            except discord.HTTPException:
+                pass

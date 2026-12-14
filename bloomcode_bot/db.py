@@ -254,12 +254,13 @@ class Database:
             (guild_id,),
         ).fetchall()
 
-    def review_partnership(self, item_id: int, status: str, reviewer_id: int) -> None:
-        self.conn.execute(
+    def review_partnership(self, item_id: int, status: str, reviewer_id: int) -> bool:
+        cur = self.conn.execute(
             "UPDATE partnerships SET status=?, reviewer_id=? WHERE id=? AND status='pending'",
             (status, reviewer_id, item_id),
         )
         self.conn.commit()
+        return cur.rowcount == 1
 
     def set_trusted(self, guild_id: int, user_id: int, added_by: int) -> None:
         self.conn.execute(
@@ -297,8 +298,8 @@ class Database:
             (guild_id, executor_id, action, audit_id, target_id),
         )
         self.conn.execute(
-            "DELETE FROM anti_nuke_events WHERE created_at < datetime('now', ?)",
-            (f"-{max(1, window)} seconds",),
+            "DELETE FROM anti_nuke_events WHERE guild_id=? AND created_at < datetime('now', ?)",
+            (guild_id, f"-{max(1, window)} seconds"),
         )
         self.conn.commit()
         row = self.conn.execute(
