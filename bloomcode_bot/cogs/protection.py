@@ -455,14 +455,12 @@ class Protection(commands.Cog):
             return "Punishment could not be applied; check permissions and hierarchy."
 
     @commands.hybrid_command(name="antinuke", description="Configure audit-log based server protection.")
-    @app_commands.default_permissions(manage_guild=True)
     @app_commands.describe(
         enabled="Enable or disable monitoring",
         threshold="Actions by one executor before response (2-10)",
         window="Detection window in seconds (5-60)",
         action="Response after threshold",
     )
-    @app_commands.choices(action=[app_commands.Choice(name=n, value=v) for n, v in (("Timeout", "timeout"), ("Remove roles", "strip"), ("Log only", "none"))])
     async def antinuke(
         self, ctx: commands.Context, enabled: bool | None = None,
         threshold: app_commands.Range[int, 2, 10] | None = None,
@@ -500,9 +498,7 @@ class Protection(commands.Cog):
         ), ephemeral=ctx.interaction is not None)
 
     @commands.hybrid_command(name="trust", description="Manage trusted anti-nuke executors.")
-    @app_commands.default_permissions(manage_guild=True)
     @app_commands.describe(action="add, remove or list", member="Member to trust or untrust")
-    @app_commands.choices(action=[app_commands.Choice(name=n.title(), value=n) for n in ("add", "remove", "list")])
     async def trust(self, ctx: commands.Context, action: str, member: discord.Member | None = None):
         if not ctx.guild or not isinstance(ctx.author, discord.Member) or not (
             ctx.author.guild_permissions.manage_guild or ctx.author.guild_permissions.administrator
@@ -532,7 +528,6 @@ class Protection(commands.Cog):
             await ctx.send("Trust entry removed." if removed else "That member was not in the trusted list.")
 
     @commands.hybrid_command(name="automod", description="Enable or disable basic automatic moderation.")
-    @app_commands.default_permissions(manage_guild=True)
     async def automod(self, ctx, enabled: bool):
         if not ctx.guild or not isinstance(ctx.author, discord.Member) or not (
             ctx.author.guild_permissions.manage_guild or ctx.author.guild_permissions.administrator
@@ -561,12 +556,9 @@ class Protection(commands.Cog):
     async def on_guild_channel_update(self, before, after):
         self.bot.db.set_snapshot(before.guild.id, "channel_previous", before.id, self._channel_data(before))
         self._remember_channel(after)
-        for action in (
-            discord.AuditLogAction.channel_update, discord.AuditLogAction.overwrite_update,
-            discord.AuditLogAction.overwrite_create, discord.AuditLogAction.overwrite_delete,
-        ):
-            if await self.inspect_audit(after.guild, action, after.id, "channel_update"):
-                break
+        matched = await self.inspect_audit(after.guild, discord.AuditLogAction.channel_update, after.id, "channel_update")
+        if not matched:
+            await self.inspect_audit(after.guild, discord.AuditLogAction.overwrite_update, after.id, "channel_update")
 
     def _channel_data(self, channel):
         # Reuse the same serializer without writing over the current snapshot.

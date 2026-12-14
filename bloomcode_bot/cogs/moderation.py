@@ -22,7 +22,6 @@ class Moderation(commands.Cog):
 
 
     @commands.hybrid_command(name="role", description="Assign a role to a member.")
-    @app_commands.default_permissions(manage_roles=True)
     @app_commands.describe(member="Member receiving the role", role="Role to assign")
     async def role(self, ctx, member: discord.Member, role: discord.Role):
         if not ctx.guild or not isinstance(ctx.author, discord.Member) or not ctx.author.guild_permissions.manage_roles:
@@ -46,7 +45,6 @@ class Moderation(commands.Cog):
             await ctx.send("Discord could not assign that role.")
 
     @commands.hybrid_command(name="warn", description="Record a warning for a member.")
-    @app_commands.default_permissions(moderate_members=True)
     @app_commands.describe(member="Member to warn", reason="Reason for the warning")
     async def warn(self, ctx, member: discord.Member, *, reason: str = "No reason provided"):
         if not await self._moderator(ctx, "moderate_members"): return
@@ -60,7 +58,6 @@ class Moderation(commands.Cog):
                        f"Member: {member.mention}\nModerator: {ctx.author.mention}\nReason: {reason}")
 
     @commands.hybrid_command(name="warnings", description="View a member's recent warnings.")
-    @app_commands.default_permissions(moderate_members=True)
     async def warnings(self, ctx, member: discord.Member):
         if not await self._moderator(ctx, "moderate_members"): return
         rows = self.bot.db.warnings(ctx.guild.id, member.id)
@@ -70,7 +67,6 @@ class Moderation(commands.Cog):
         await ctx.send(view=v2_view(f"Warnings · {member}", body), ephemeral=ctx.interaction is not None)
 
     @commands.hybrid_command(name="timeout", description="Temporarily timeout a member.")
-    @app_commands.default_permissions(moderate_members=True)
     @app_commands.describe(member="Member to timeout", duration="Examples: 30s, 10m, 2h, 1d", reason="Reason")
     async def timeout(self, ctx, member: discord.Member, duration: str, *, reason: str = "No reason provided"):
         if not await self._moderator(ctx, "moderate_members"): return
@@ -88,7 +84,6 @@ class Moderation(commands.Cog):
         except discord.HTTPException: await ctx.send("Discord could not apply the timeout.")
 
     @commands.hybrid_command(name="kick", description="Kick a member.")
-    @app_commands.default_permissions(kick_members=True)
     async def kick(self, ctx, member: discord.Member, *, reason: str = "No reason provided"):
         if not await self._moderator(ctx, "kick_members"): return
         issue = hierarchy_check(ctx.author, member)
@@ -102,7 +97,6 @@ class Moderation(commands.Cog):
         except discord.HTTPException: await ctx.send("Discord could not kick that member.")
 
     @commands.hybrid_command(name="ban", description="Ban a member.")
-    @app_commands.default_permissions(ban_members=True)
     async def ban(self, ctx, member: discord.Member, *, reason: str = "No reason provided"):
         if not await self._moderator(ctx, "ban_members"): return
         issue = hierarchy_check(ctx.author, member)
@@ -116,7 +110,6 @@ class Moderation(commands.Cog):
         except discord.HTTPException: await ctx.send("Discord could not ban that member.")
 
     @commands.hybrid_command(name="unban", description="Remove a server ban using a user ID.")
-    @app_commands.default_permissions(ban_members=True)
     @app_commands.describe(user_id="Discord user ID", reason="Reason for the unban")
     async def unban(self, ctx, user_id: str, *, reason: str = "No reason provided"):
         if not await self._moderator(ctx, "ban_members"): return
@@ -139,11 +132,9 @@ class Moderation(commands.Cog):
             await ctx.send("Discord could not complete the unban.")
 
     @commands.hybrid_command(name="purge", description="Delete 1–100 recent messages.")
-    @app_commands.default_permissions(manage_messages=True)
     @app_commands.describe(amount="Number of messages to delete (1-100)")
     async def purge(self, ctx, amount: app_commands.Range[int, 1, 100]):
         if not await self._moderator(ctx, "manage_messages"): return
-        await ctx.defer(ephemeral=True)
         if not isinstance(ctx.channel, (discord.TextChannel, discord.Thread)):
             return await ctx.send("Use this in a text channel.")
         try:
@@ -157,7 +148,6 @@ class Moderation(commands.Cog):
         except discord.HTTPException: await ctx.send("Discord could not delete those messages.")
 
     @commands.hybrid_command(name="lock", description="Lock the current text channel.")
-    @app_commands.default_permissions(manage_channels=True)
     @commands.has_permissions(manage_channels=True)
     async def lock(self, ctx):
         if not isinstance(ctx.channel, discord.TextChannel):
@@ -172,7 +162,6 @@ class Moderation(commands.Cog):
         except discord.HTTPException: await ctx.send("Discord could not lock this channel.")
 
     @commands.hybrid_command(name="unlock", description="Unlock the current text channel.")
-    @app_commands.default_permissions(manage_channels=True)
     @commands.has_permissions(manage_channels=True)
     async def unlock(self, ctx):
         if not isinstance(ctx.channel, discord.TextChannel):
@@ -187,7 +176,6 @@ class Moderation(commands.Cog):
         except discord.HTTPException: await ctx.send("Discord could not unlock this channel.")
 
     @commands.hybrid_command(name="slowmode", description="Set channel slowmode in seconds (0-21600).")
-    @app_commands.default_permissions(manage_channels=True)
     @app_commands.describe(seconds="Slowmode delay in seconds")
     @commands.has_permissions(manage_channels=True)
     async def slowmode(self, ctx, seconds: app_commands.Range[int, 0, 21600]):

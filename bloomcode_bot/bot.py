@@ -29,8 +29,6 @@ class BloomCodeBot(commands.Bot):
             intents=INTENTS,
             help_command=None,
             case_insensitive=True,
-            allowed_contexts=app_commands.AppCommandContext(guild=True, dm_channel=False, private_channel=False),
-            allowed_mentions=discord.AllowedMentions(everyone=False, roles=False),
         )
         self.config = config
         self.db = Database(DATA_DIR / "bloomcode.sqlite3")
@@ -131,5 +129,8 @@ class BloomCodeBot(commands.Bot):
             pass
 
     async def close(self):
-        await super().close()
-        self.db.close()
+        # Close Discord cleanly before releasing the persistent SQLite connection.
+        try:
+            await super().close()
+        finally:
+            self.db.close()

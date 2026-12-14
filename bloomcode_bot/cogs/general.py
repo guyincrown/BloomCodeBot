@@ -13,7 +13,6 @@ class General(commands.Cog):
         self.bot = bot
 
     @commands.hybrid_command(name="panel", description="Open the BloomCode staff control centre.")
-    @app_commands.default_permissions(manage_guild=True)
     @staff_only()
     async def panel(self, ctx: commands.Context):
         await ctx.send(view=StaffPanelView(self.bot), ephemeral=ctx.interaction is not None)
@@ -32,22 +31,18 @@ class General(commands.Cog):
     @commands.hybrid_command(name="help", description="Show BloomCode Bot commands.")
     async def help(self, ctx: commands.Context):
         body = (
-            "Every command works with `?` or `/`.\n\n"
-            "**For everyone**\n"
-            "`info` about the app · `feedback` report a bug or idea\n"
-            "`showcase` share a project · `partner` request a partnership · `ping`"
+            "**General**\n`?info` · `/info` · `?help` · `/help` · `?ping` · `/ping` · `?panel` · `/panel`\n\n"
+            "**Moderation**\n`warn` · `warnings` · `timeout` · `kick` · `ban` · `unban` · `purge` · `lock` · `unlock` · `slowmode`\n\n"
+            "**Community**\n`welcome` · `goodbye` · `autorole` · `ticket-panel` · `feedback` · `showcase` · `announce` · `partner` · `partners` · `partner-review`\n\n"
+            "**Protection**\n`antinuke` · `automod` · `trust`\n\n"
+            "**Project links**\n"
+            "Website: https://guyincrown.github.io/BloomCode\n"
+            "Android repository: https://github.com/guyincrown/BloomCode\n"
+            "Community: https://discord.gg/a5MYaZCCdk"
         )
-        member = ctx.author
-        if isinstance(member, discord.Member) and (member.guild_permissions.moderate_members or member.guild_permissions.manage_guild):
-            body += (
-                "\n\n**Moderation**\n`warn` `warnings` `timeout` `kick` `ban` `unban` `purge` `lock` `unlock` `slowmode` `role`"
-                "\n\n**Server management**\n`panel` `welcome` `goodbye` `autorole` `ticket-panel` `announce` `partners` `partner-review` `vcstatus`"
-                "\n\n**Protection**\n`antinuke` `automod` `trust`"
-            )
-        await ctx.send(view=v2_view("Commands", body), ephemeral=ctx.interaction is not None)
+        await ctx.send(view=v2_view("BloomCode Bot · Commands", body), ephemeral=ctx.interaction is not None)
 
     @commands.hybrid_command(name="vcstatus", description="Set a voice channel status.")
-    @app_commands.default_permissions(manage_channels=True)
     @commands.has_permissions(manage_channels=True)
     @app_commands.describe(status="The status text to display")
     async def vcstatus(self, ctx: commands.Context, status: str):
@@ -55,8 +50,8 @@ class General(commands.Cog):
             return await ctx.send("Use this in a server; status must be 500 characters or fewer.")
         voice = getattr(ctx.author, "voice", None)
         channel = voice.channel if voice else None
-        if not isinstance(channel, discord.VoiceChannel):
-            return await ctx.send("Join a voice channel first.")
+        if not isinstance(channel, (discord.VoiceChannel, discord.StageChannel)):
+            return await ctx.send("Join a voice or stage channel first.")
         try:
             await channel.edit(status=status)
             await ctx.send("Voice channel status updated.")

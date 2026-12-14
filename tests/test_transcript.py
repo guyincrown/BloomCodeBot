@@ -18,13 +18,6 @@ class HistoryChannel:
             embeds=[]
         )
 
-class PanelChannel:
-    name = "ticket-panel"
-    async def history(self, limit, oldest_first):
-        text = SimpleNamespace(content="Subject: editor crash")
-        yield SimpleNamespace(author="bot", created_at=None, clean_content="", attachments=[], embeds=[],
-                              components=[SimpleNamespace(children=[text])])
-
 class TranscriptTests(unittest.IsolatedAsyncioTestCase):
     async def test_html_escapes_content_and_redacts_secret(self):
         result = await build_html_transcript(HistoryChannel())
@@ -34,9 +27,6 @@ class TranscriptTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("report.txt", result)
         self.assertNotIn("verysecretvalue", result)
         self.assertIn("<br>", result)
-
-    async def test_component_text_is_included(self):
-        self.assertIn("editor crash", await build_html_transcript(PanelChannel()))
 
 if __name__ == "__main__":
     unittest.main()

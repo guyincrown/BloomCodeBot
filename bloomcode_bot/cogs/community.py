@@ -17,23 +17,21 @@ class Community(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.recent_messages: dict[tuple[int,int], tuple[str,int,float]] = {}
+        self.recent_actions: dict[tuple[int,int], float] = {}
 
     @commands.hybrid_command(name="welcome", description="Set the welcome channel.")
-    @app_commands.default_permissions(manage_guild=True)
     @commands.has_permissions(manage_guild=True)
     async def welcome(self, ctx, channel: discord.TextChannel):
         self.bot.db.set_config(ctx.guild.id, welcome_channel_id=channel.id)
         await ctx.send(f"Welcome messages will be sent to {channel.mention}.")
 
     @commands.hybrid_command(name="goodbye", description="Set the goodbye channel.")
-    @app_commands.default_permissions(manage_guild=True)
     @commands.has_permissions(manage_guild=True)
     async def goodbye(self, ctx, channel: discord.TextChannel):
         self.bot.db.set_config(ctx.guild.id, goodbye_channel_id=channel.id)
         await ctx.send(f"Goodbye messages will be sent to {channel.mention}.")
 
     @commands.hybrid_command(name="autorole", description="Set or disable the automatic member role.")
-    @app_commands.default_permissions(manage_roles=True)
     @app_commands.describe(role="Role to assign to new members; omit to disable autorole")
     async def autorole(self, ctx, role: discord.Role | None = None):
         if not ctx.guild or not isinstance(ctx.author, discord.Member) or not ctx.author.guild_permissions.manage_roles:
@@ -51,7 +49,6 @@ class Community(commands.Cog):
         await ctx.send(f"Autorole set to {role.mention}.")
 
     @commands.hybrid_command(name="ticket-panel", description="Publish the BloomCode support ticket panel.")
-    @app_commands.default_permissions(manage_guild=True)
     @commands.has_permissions(manage_guild=True)
     async def ticket_panel(self, ctx):
         cfg = self.bot.db.config(ctx.guild.id)
@@ -65,7 +62,6 @@ class Community(commands.Cog):
     @commands.hybrid_command(name="feedback", description="Submit a BloomCode bug report or feature idea.")
     @commands.cooldown(1, 60, commands.BucketType.user)
     @app_commands.describe(kind="Choose bug or idea", details="Describe the issue or suggestion")
-    @app_commands.choices(kind=[app_commands.Choice(name="Bug report", value="bug"), app_commands.Choice(name="Feature idea", value="idea")])
     async def feedback(self, ctx, kind: str, *, details: str):
         if not ctx.guild: return await ctx.send("Use this command in the BloomCode community server.")
         kind = kind.lower()
@@ -92,11 +88,7 @@ class Community(commands.Cog):
     async def partner(self, ctx, invite: str, *, description: str):
         if not ctx.guild: return await ctx.send("Use this command in a server.")
         parsed_invite = urlsplit(invite.strip())
-        segments = parsed_invite.path.strip("/").split("/")
-        if parsed_invite.hostname == "discord.gg":
-            invite_code = segments[0]
-        else:
-            invite_code = segments[1] if len(segments) == 2 and segments[0] == "invite" else ""
+        invite_code = parsed_invite.path.strip("/").split("/")[0]
         if (
             len(invite) > 200
             or parsed_invite.scheme != "https"
@@ -123,7 +115,6 @@ class Community(commands.Cog):
         await ctx.send(f"Partnership request **#{item_id}** submitted for staff review.")
 
     @commands.hybrid_command(name="partners", description="List pending partnership requests.")
-    @app_commands.default_permissions(manage_guild=True)
     @commands.has_permissions(manage_guild=True)
     async def partners(self, ctx):
         rows = self.bot.db.pending_partnerships(ctx.guild.id)
@@ -139,18 +130,15 @@ class Community(commands.Cog):
             await ctx.send("I could not DM the partnership queue. Enable DMs and try again.")
 
     @commands.hybrid_command(name="partner-review", description="Approve or reject a partnership request.")
-    @app_commands.default_permissions(manage_guild=True)
     @app_commands.describe(request_id="Request number", decision="approve or reject")
     @commands.has_permissions(manage_guild=True)
-    @app_commands.choices(decision=[app_commands.Choice(name="Approve", value="approve"), app_commands.Choice(name="Reject", value="reject")])
     async def partner_review(self, ctx, request_id: int, decision: str):
         decision = decision.lower()
         if decision not in {"approve", "reject"}: return await ctx.send("Decision must be `approve` or `reject`.")
         row = self.bot.db.conn.execute("SELECT * FROM partnerships WHERE id=? AND guild_id=? AND status='pending'",
                                        (request_id, ctx.guild.id)).fetchone()
         if not row: return await ctx.send("Pending request not found.")
-        if not self.bot.db.review_partnership(request_id, decision, ctx.author.id):
-            return await ctx.send("That request has already been reviewed.")
+        self.bot.db.review_partnership(request_id, decision, ctx.author.id)
         outcome = "approved" if decision == "approve" else "rejected"
         try:
             applicant = ctx.guild.get_member(row["applicant_id"]) or await self.bot.fetch_user(row["applicant_id"])
@@ -196,7 +184,6 @@ class Community(commands.Cog):
             await ctx.send("Discord could not publish the project showcase entry.")
 
     @commands.hybrid_command(name="announce", description="Publish a BloomCode community announcement in this channel.")
-    @app_commands.default_permissions(manage_guild=True)
     @commands.has_permissions(manage_guild=True)
     @app_commands.describe(title="Announcement heading", message="Announcement content")
     async def announce(self, ctx, title: str, *, message: str):
@@ -246,9 +233,7 @@ class Community(commands.Cog):
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild or not isinstance(message.author, discord.Member): return
-        # Only a real ?partner command may carry an invite; a bare "?" must not skip automod.
-        ctx = await self.bot.get_context(message)
-        is_partner = ctx.valid and ctx.command is not None and ctx.command.name == "partner"
+        if message.content.startswith("?"): return
         cfg = self.bot.db.config(message.guild.id)
         if not cfg["automod_enabled"]: return
         if message.author.guild_permissions.manage_messages or message.author.guild_permissions.administrator: return
@@ -258,17 +243,20 @@ class Community(commands.Cog):
         now = time.monotonic()
         count = count + 1 if content and content == previous and now - last_seen <= 8 else 1
         self.recent_messages[key] = (content, count, now)
-        if len(self.recent_messages) > 2000:
-            self.recent_messages = {k: v for k, v in self.recent_messages.items() if now - v[2] <= 8}
+        if len(self.recent_messages) > 5000:
+            cutoff = now - 300
+            self.recent_messages = {k: v for k, v in self.recent_messages.items() if v[2] >= cutoff}
+            self.recent_actions = {k: v for k, v in self.recent_actions.items() if v >= cutoff}
         reason = None
         if count >= 5: reason = "repeated message spam"
         elif len(message.mentions) >= 8 or message.mention_everyone: reason = "mass mentions"
         else:
-            allowed = {code.lower() for code in ALLOWED_INVITES}
-            unknown = any(code.lower() not in allowed for code in INVITE_RE.findall(content))
-            if unknown and not is_partner and not message.author.guild_permissions.manage_guild:
+            invite = INVITE_RE.search(content)
+            if invite and invite.group(1).lower() not in {code.lower() for code in ALLOWED_INVITES} and not message.author.guild_permissions.manage_guild:
                 reason = "unapproved Discord invite"
         if reason:
+            # Always remove the offending message, but rate-limit timeouts so a
+            # burst does not repeatedly re-apply the same punishment.
             deleted = False
             timed_out = False
             try:
@@ -276,14 +264,21 @@ class Community(commands.Cog):
                 deleted = True
             except discord.HTTPException:
                 pass
-            try:
-                await message.author.timeout(timedelta(minutes=2), reason=f"BloomCode automod: {reason}")
-                timed_out = True
-            except discord.HTTPException:
-                pass
-            if deleted or timed_out:
+            if now - self.recent_actions.get(key, 0.0) >= 60:
                 try:
-                    await message.channel.send(f"{message.author.mention}, your message was flagged for {reason}.", delete_after=6)
+                    await message.author.timeout(timedelta(minutes=2), reason=f"BloomCode automod: {reason}")
+                    timed_out = True
+                    self.recent_actions[key] = now
+                except discord.HTTPException:
+                    pass
+            if deleted or timed_out:
+                self.recent_messages[key] = (content, 0, now)
+                try:
+                    await message.channel.send(
+                        f"{message.author.mention}, your message was flagged for {reason}.",
+                        delete_after=6,
+                        allowed_mentions=discord.AllowedMentions(users=[message.author.id]),
+                    )
                 except discord.HTTPException:
                     pass
                 await send_log(message.guild, self.bot.db, "Automod action",

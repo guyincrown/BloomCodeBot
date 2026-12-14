@@ -22,8 +22,15 @@ class TicketService:
         """Deliver a complete HTML transcript before the caller removes the ticket channel."""
         html = await build_html_transcript(channel, limit=None)
         payload = html.encode("utf-8")
-        if len(payload) > guild.filesize_limit:
-            return False, "The transcript exceeds Discord's upload limit."
+        # Discord upload limits vary by server/account. Respect the guild limit and
+        # retain a conservative fallback for environments that do not expose it.
+        upload_limit = int(getattr(guild, "filesize_limit", 8 * 1024 * 1024) or 8 * 1024 * 1024)
+        upload_limit = min(upload_limit, 24 * 1024 * 1024)
+        if len(payload) > upload_limit:
+            return False, (
+                f"The transcript is {len(payload) / (1024 * 1024):.1f} MiB, "
+                f"above this server's {upload_limit / (1024 * 1024):.1f} MiB upload limit."
+            )
 
         filename = f"bloomcode-ticket-{channel.id}.html"
         if transcript_channel_id:
