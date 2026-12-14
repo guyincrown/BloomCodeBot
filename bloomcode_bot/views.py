@@ -713,11 +713,14 @@ class TicketMessageView(LayoutView):
     ):
         super().__init__(timeout=None)
         claim_line = f"\n**Claimed by:** <@{claimed_by}>" if claimed_by else "\n**Status:** Waiting for staff claim"
+        clean_details = redact_sensitive(details or "").strip() or "No additional details provided."
         body = (
-            f"{opener_mention} · {staff_mention}\n# BloomCode Support Ticket\n"
-            f"**Category:** {discord.utils.escape_markdown(category)}"
-            f"{claim_line}\n\n{redact_sensitive(details) if details else 'No additional details provided.'}\n\n"
-            "-# Do not share passwords, tokens, private keys or `.env` values."
+            f"{opener_mention} · {staff_mention}\n"
+            "# BloomCode Support\n"
+            f"**Category** · {discord.utils.escape_markdown(category)}\n"
+            f"**Status** · {'Claimed by <@' + str(claimed_by) + '>' if claimed_by else 'Awaiting staff'}\n"
+            f"\n{clean_details}\n"
+            "-# Keep passwords, tokens and private keys out of support tickets."
         )
         controls = []
         if claimed_by:
@@ -835,25 +838,37 @@ class TicketControlButton(Button):
                     ephemeral=True,
                 )
 
+            # Update the deferred original response before deleting the channel. Do not
+            # rely on a second webhook follow-up after channel deletion; Discord may
+            # invalidate the interaction's ephemeral message in that edge case.
+            await interaction.edit_original_response(
+                content=f"Transcript delivered. Closing **#{channel.name}**…"
+            )
             try:
                 await channel.delete(reason=f"BloomCode ticket closed by {interaction.user}")
             except (discord.Forbidden, discord.HTTPException):
                 self.bot.db.reopen_ticket(channel.id)
-                return await interaction.followup.send(
-                    "The transcript was delivered, but Discord would not delete the ticket channel. The ticket remains recorded as open.",
-                    ephemeral=True,
+                await interaction.edit_original_response(
+                    content="The transcript was delivered, but Discord would not delete the ticket channel. The ticket remains open."
                 )
+                return
 
             self.bot.db.close_ticket(channel.id)
-            await send_log(
-                guild, self.bot.db, "Ticket closed",
-                f"Ticket channel `#{channel.name}` · opener <@{row['opener_id']}> · closed by {interaction.user.mention} · transcript delivered.",
-            )
-            await interaction.followup.send(f"Ticket closed. {delivery_message}", ephemeral=True)
+            try:
+                await send_log(
+                    guild, self.bot.db, "Ticket closed",
+                    f"Ticket channel `#{channel.name}` · opener <@{row['opener_id']}> · closed by {interaction.user.mention} · {delivery_message}",
+                )
+            except Exception:
+                logging.exception("Ticket %s closed, but its log message failed", channel.id)
+            # The deferred response was updated before deletion. Do not make any
+            # more interaction-webhook requests after the ticket channel is removed.
         except Exception:
             logging.exception("Ticket closure failed for channel %s", channel.id)
             self.bot.db.reopen_ticket(channel.id)
-            await interaction.followup.send(
-                "An unexpected error interrupted closure. The ticket has been retained where possible; contact staff if the channel is missing.",
-                ephemeral=True,
-            )
+            try:
+                await interaction.edit_original_response(
+                    content="An unexpected error interrupted closure. The ticket has been retained where possible; contact staff if the channel is missing."
+                )
+            except discord.HTTPException:
+                logging.exception("Could not update the closure response for ticket %s", channel.id)

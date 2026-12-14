@@ -53,8 +53,12 @@ class TicketService:
                     allowed_mentions=discord.AllowedMentions.none(),
                 )
                 return True, "The transcript was also sent to the ticket opener."
-            except (discord.Forbidden, discord.NotFound, discord.HTTPException):
-                return False, "The transcript DM could not be delivered; the ticket transcript channel still has a copy."
+            except discord.Forbidden:
+                return False, "Discord blocked the transcript DM. Enable server-member DMs, then try closing the ticket again."
+            except discord.NotFound:
+                return False, "The ticket opener's Discord account could not be found, so the transcript DM was not delivered."
+            except discord.HTTPException as exc:
+                return False, f"Discord failed to deliver the transcript DM (HTTP {exc.status}, code {getattr(exc, 'code', 'unknown')}). The ticket has been left open."
 
         if transcript_channel_id:
             destination = guild.get_channel(transcript_channel_id)
@@ -71,8 +75,10 @@ class TicketService:
 
             dm_sent, dm_status = await dm_opener()
             if dm_sent:
-                return True, "Transcript delivered to the staff channel and ticket opener."
-            return True, f"Transcript delivered to the staff channel. {dm_status}"
+                return True, "Transcript delivered to both the staff transcript channel and the ticket opener's DMs."
+            # A staff-channel copy alone is not enough: the user explicitly expects
+            # the transcript in their DM. Keep the ticket open until that succeeds.
+            return False, f"The staff transcript channel has a copy, but {dm_status}"
 
         # Without a transcript destination, the opener DM is the only durable delivery route.
         dm_sent, _ = await dm_opener()
