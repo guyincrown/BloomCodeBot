@@ -569,17 +569,13 @@ class TicketDetailsModal(Modal):
                 for label, description in self.CATEGORIES
             ],
         )
-        self.subject = TextInput(
-            placeholder="What do you need help with?",
-            max_length=100,
-        )
         self.details = TextInput(
             style=discord.TextStyle.paragraph,
-            placeholder="Include steps, expected behaviour and relevant error text. Redact secrets.",
+            placeholder="Include steps, expected behaviour and relevant error text (optional).",
             max_length=1800,
+            required=False,
         )
         self.add_item(Label(text="Support category", component=self.category_select))
-        self.add_item(Label(text="Short subject", component=self.subject))
         self.add_item(Label(
             text="Details",
             description="Do not include passwords, access tokens or private keys.",
@@ -630,10 +626,9 @@ class TicketDetailsModal(Modal):
             valid_categories = {label for label, _ in self.CATEGORIES}
             if selected_category not in valid_categories:
                 return await interaction.followup.send("Choose a valid ticket category and submit again.", ephemeral=True)
-            safe_subject = redact_sensitive(self.subject.value.strip())
-            safe_details = redact_sensitive(self.details.value.strip())
-            if not safe_subject or not safe_details:
-                return await interaction.followup.send("Add a short subject and enough details for staff to help.", ephemeral=True)
+            safe_details = redact_sensitive((self.details.value or "").strip())
+            if not safe_details:
+                safe_details = "No additional details provided."
 
             channel = None
             try:
@@ -645,7 +640,7 @@ class TicketDetailsModal(Modal):
                     reason=f"BloomCode support ticket opened by {member}",
                 )
                 inserted = self.bot.db.add_ticket(
-                    channel.id, guild.id, member.id, selected_category, safe_subject, safe_details,
+                    channel.id, guild.id, member.id, selected_category, "", safe_details,
                 )
                 if not inserted:
                     await channel.delete(reason="Duplicate open ticket prevented")
@@ -656,15 +651,18 @@ class TicketDetailsModal(Modal):
                 await channel.send(
                     view=TicketMessageView(
                         self.bot, member.mention, staff_role.mention, selected_category,
-                        safe_subject, safe_details,
+                        safe_details,
                     ),
                     allowed_mentions=discord.AllowedMentions(users=[member.id], roles=[staff_role.id]),
                 )
                 await interaction.followup.send(f"Your private ticket is ready: {channel.mention}", ephemeral=True)
-                await send_log(
-                    guild, self.bot.db, "Ticket opened",
-                    f"{channel.mention} · {selected_category} · opened by {member.mention}",
-                )
+                try:
+                    await send_log(
+                        guild, self.bot.db, "Ticket opened",
+                        f"{channel.mention} · {selected_category} · opened by {member.mention}",
+                    )
+                except Exception:
+                    logging.exception("Ticket %s was created, but its log message failed", channel.id)
             except discord.Forbidden:
                 if channel:
                     try:
@@ -689,20 +687,34 @@ class TicketDetailsModal(Modal):
                     "Discord returned an error while creating the ticket. Please try again later.",
                     ephemeral=True,
                 )
+            except Exception:
+                logging.exception("Unexpected ticket creation failure for guild %s / user %s", guild.id, member.id)
+                if channel:
+                    try:
+                        await channel.delete(reason="Ticket setup failed; rollback")
+                    except discord.NotFound:
+                        pass
+                    except discord.HTTPException:
+                        logging.exception("Could not remove incomplete ticket channel %s", channel.id)
+                    else:
+                        self.bot.db.delete_ticket(channel.id)
+                await interaction.followup.send(
+                    "An unexpected error interrupted ticket creation. Please try again or contact staff.",
+                    ephemeral=True,
+                )
 
 
 class TicketMessageView(LayoutView):
     def __init__(
         self, bot, opener_mention: str, staff_mention: str, category: str,
-        summary: str, details: str, claimed_by: int | None = None,
+        details: str, claimed_by: int | None = None,
     ):
         super().__init__(timeout=None)
         claim_line = f"\n**Claimed by:** <@{claimed_by}>" if claimed_by else "\n**Status:** Waiting for staff claim"
         body = (
             f"{opener_mention} · {staff_mention}\n# BloomCode Support Ticket\n"
-            f"**Category:** {discord.utils.escape_markdown(category)}\n"
-            f"**Subject:** {discord.utils.escape_markdown(summary)}"
-            f"{claim_line}\n\n{redact_sensitive(details)}\n\n"
+            f"**Category:** {discord.utils.escape_markdown(category)}"
+            f"{claim_line}\n\n{redact_sensitive(details) if details else 'No additional details provided.'}\n\n"
             "-# Do not share passwords, tokens, private keys or `.env` values."
         )
         self.add_item(Container(
@@ -793,8 +805,8 @@ class TicketControlButton(Button):
             await interaction.response.edit_message(
                 view=TicketMessageView(
                     self.bot, opener_mention, staff_role.mention if staff_role else "Support staff",
-                    row["category"] or "General Support", row["subject"] or "Support request",
-                    row["details"] or "", claimed_by,
+                    row["category"] or "General Support",
+                    row["details"] or "No additional details provided.", claimed_by,
                 ),
             )
             await send_log(

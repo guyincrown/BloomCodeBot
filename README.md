@@ -89,7 +89,7 @@ Descriptions are grounded in the supplied Android source README, Gradle configur
 ### Ticket workflow
 
 1. A member clicks **Open ticket** on the Components V2 support panel.
-2. A modal opens with a category select, subject and details fields.
+2. A modal opens with a required category select and an optional details field (there is no subject field).
 3. The bot validates the selected category and form data, redacts common credential patterns and checks the current server configuration.
 4. The bot creates a private text channel with explicit access for the opener, configured support role and bot; `@everyone` is denied.
 5. The ticket is registered in SQLite. A transaction prevents a second open ticket for the same member in the same guild.
