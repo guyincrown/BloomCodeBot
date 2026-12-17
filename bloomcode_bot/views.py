@@ -109,6 +109,36 @@ def compact_display(content: str) -> TextDisplay:
     return TextDisplay(normalized)
 
 
+def _wrap_code_blocks_for_discord(content: str, width: int = 76) -> str:
+    """Wrap long fenced-code lines for Discord's fixed-width Components V2 renderer.
+
+    Discord does not provide CSS overflow controls for code blocks. Wrapping is
+    display-only; the original submitted details remain unchanged in the DB and
+    HTML transcript.
+    """
+    import textwrap
+
+    output: list[str] = []
+    in_code = False
+    for line in str(content or "").splitlines():
+        if line.strip().startswith("```"):
+            in_code = not in_code
+            output.append(line)
+            continue
+        if in_code and len(line) > width:
+            indent = line[:len(line) - len(line.lstrip())]
+            wrapped = textwrap.wrap(
+                line.lstrip(), width=max(20, width - len(indent)),
+                subsequent_indent="", break_long_words=True,
+                break_on_hyphens=False, replace_whitespace=False,
+                drop_whitespace=False,
+            )
+            output.extend(indent + part for part in wrapped)
+        else:
+            output.append(line)
+    return "\n".join(output)
+
+
 def v2_view(title: str, body: str, *, footer: str | None = None, timeout=180) -> LayoutView:
     view = LayoutView(timeout=timeout)
     header = f"# {title}\n"
@@ -514,7 +544,7 @@ class TicketPanelView(LayoutView):
         super().__init__(timeout=None)
         self.add_item(Container(
             compact_display(
-                "# 🎟️ BloomCode Support\n"
+                "# 🎫 BloomCode Support\n"
                 "Open a private support ticket for the Android IDE, editor, Termux runtime, Git/GitHub workflows, "
                 "project tools, Rich Presence, bug reports or feature requests.\n\n"
                 "Choose the closest category in the next step. Do not include passwords, access tokens, private keys or `.env` contents."
@@ -712,32 +742,46 @@ class TicketMessageView(LayoutView):
         details: str, claimed_by: int | None = None,
     ):
         super().__init__(timeout=None)
-        claim_line = f"\n**Claimed by:** <@{claimed_by}>" if claimed_by else "\n**Status:** Waiting for staff claim"
-        clean_details = redact_sensitive(details or "").strip() or "No additional details provided."
-        body = (
-            f"{opener_mention} · {staff_mention}\n"
-            "# BloomCode Support\n"
-            f"**Category** · {discord.utils.escape_markdown(category)}\n"
-            f"**Status** · {'Claimed by <@' + str(claimed_by) + '>' if claimed_by else 'Awaiting staff'}\n"
-            f"\n{clean_details}\n"
-            "-# Keep passwords, tokens and private keys out of support tickets."
+        safe_category = discord.utils.escape_markdown(category)
+        safe_details = _wrap_code_blocks_for_discord(
+            redact_sensitive(details or "").strip() or "No additional details provided."
         )
-        controls = []
-        if claimed_by:
-            controls.append(TicketControlButton(bot, "Unclaim", "bc:ticket:unclaim", discord.ButtonStyle.secondary))
-        else:
-            controls.append(TicketControlButton(bot, "Claim", "bc:ticket:claim", discord.ButtonStyle.primary))
-        controls.append(TicketControlButton(bot, "Close ticket", "bc:ticket:close", discord.ButtonStyle.danger))
-        self.add_item(Container(compact_display(body), ActionRow(*controls)))
+        greeting = (
+            f"# 🎫 {safe_category}\n"
+            f"Hello {opener_mention}, welcome to your BloomCode support ticket.\n"
+            f"A member of **{staff_mention}** will be with you as soon as possible."
+        )
+        details_block = f"### Additional Details\n{safe_details}"
+        status = f"**Claimed by:** <@{claimed_by}>" if claimed_by else "-# BloomCode Support"
+        controls = ActionRow(
+            TicketControlButton(bot, "Close Ticket", "bc:ticket:close", discord.ButtonStyle.danger),
+            TicketControlButton(
+                bot,
+                "Unclaim" if claimed_by else "Claim",
+                "bc:ticket:unclaim" if claimed_by else "bc:ticket:claim",
+                discord.ButtonStyle.secondary if claimed_by else discord.ButtonStyle.primary,
+            ),
+        )
+        self.add_item(Container(
+            compact_display(greeting),
+            discord.ui.Separator(),
+            compact_display(details_block),
+            discord.ui.Separator(),
+            compact_display(status),
+            controls,
+        ))
 
 
 class TicketCloseConfirmView(ExpiringLayoutView):
     def __init__(self, bot):
         super().__init__(timeout=90)
         self.add_item(Container(
-            compact_display("# Close this ticket?\nThe ticket remains open if the required transcript delivery fails."),
+            compact_display(
+                "**❌ Confirm Ticket Closure**\n"
+                "The transcript will be sent to the ticket opener before this channel is deleted."
+            ),
             ActionRow(
-                TicketControlButton(bot, "Confirm close", "bc:ticket:confirm_close", discord.ButtonStyle.danger),
+                TicketControlButton(bot, "Confirm Close", "bc:ticket:confirm_close", discord.ButtonStyle.danger),
                 TicketControlButton(bot, "Cancel", "bc:ticket:cancel_close", discord.ButtonStyle.secondary),
             ),
         ))
@@ -834,7 +878,7 @@ class TicketControlButton(Button):
             if not delivered:
                 self.bot.db.reopen_ticket(channel.id)
                 return await interaction.followup.send(
-                    f"{delivery_message} The ticket has been left open. Fix the transcript destination or DM settings and try again.",
+                    f"{delivery_message} The ticket has been left open. Resolve the issue above and try again.",
                     ephemeral=True,
                 )
 

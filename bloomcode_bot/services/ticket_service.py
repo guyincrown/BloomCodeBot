@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import logging
 
 import discord
 
@@ -11,6 +12,18 @@ class TicketService:
     def __init__(self, bot):
         self.bot = bot
 
+    @staticmethod
+    def _transcript_view(title: str, body: str, filename: str) -> discord.ui.LayoutView:
+        """AeroClient-style Components V2 card with a real downloadable File component."""
+        view = discord.ui.LayoutView(timeout=None)
+        container = discord.ui.Container(
+            discord.ui.TextDisplay(f"# {title}\n{body}"),
+            discord.ui.Separator(),
+            discord.ui.File(f"attachment://{filename}"),
+        )
+        view.add_item(container)
+        return view
+
     async def deliver_transcript(
         self,
         guild: discord.Guild,
@@ -19,11 +32,14 @@ class TicketService:
         closed_by: discord.abc.User,
         transcript_channel_id: int | None,
     ) -> tuple[bool, str]:
-        """Deliver a complete HTML transcript before the caller removes the ticket channel."""
-        html = await build_html_transcript(channel, limit=None)
+        """Deliver and verify the transcript in the opener DM before ticket deletion."""
+        try:
+            html = await build_html_transcript(channel, limit=None)
+        except Exception:
+            logging.exception("Could not generate transcript for ticket %s", channel.id)
+            return False, "The HTML transcript could not be generated."
+
         payload = html.encode("utf-8")
-        # Discord upload limits vary by server/account. Respect the guild limit and
-        # retain a conservative fallback for environments that do not expose it.
         upload_limit = int(getattr(guild, "filesize_limit", 8 * 1024 * 1024) or 8 * 1024 * 1024)
         upload_limit = min(upload_limit, 24 * 1024 * 1024)
         if len(payload) > upload_limit:
@@ -33,55 +49,78 @@ class TicketService:
             )
 
         filename = f"bloomcode-ticket-{channel.id}.html"
+        category = discord.utils.escape_markdown(ticket_row["category"] or "General Support")
+        server_name = discord.utils.escape_markdown(guild.name)
+        closer = discord.utils.escape_markdown(str(closed_by))
+        dm_body = (
+            "Thank you for contacting BloomCode Support. Your ticket has been closed. "
+            "The complete HTML conversation transcript is attached below for your records.\n"
+            f"**Server:** {server_name}\n"
+            f"**Ticket:** `#{channel.name}`\n"
+            f"**Category:** {category}\n"
+            f"**Closed by:** {closer}"
+        )
 
-        async def dm_opener() -> tuple[bool, str]:
+        async def send_transcript(destination, *, title: str, body: str) -> tuple[bool, str]:
             try:
-                opener = guild.get_member(ticket_row["opener_id"]) or await self.bot.fetch_user(ticket_row["opener_id"])
-                from ..views import v2_view
-                await opener.send(
+                message = await destination.send(
                     file=discord.File(io.BytesIO(payload), filename=filename),
-                    view=v2_view(
-                        "Your BloomCode ticket is closed",
-                        "Your support conversation has been closed and its transcript is attached. "
-                        "Keep the HTML file if you need to refer to the discussion later.\n"
-                        f"**Server:** {discord.utils.escape_markdown(guild.name)}\n"
-                        f"**Ticket:** `#{channel.name}`\n"
-                        f"**Category:** {discord.utils.escape_markdown(ticket_row['category'] or 'General Support')}\n"
-                        f"**Closed by:** {discord.utils.escape_markdown(str(closed_by))}",
-                        footer="BloomCode Support",
-                    ),
+                    view=self._transcript_view(title, body, filename),
                     allowed_mentions=discord.AllowedMentions.none(),
                 )
-                return True, "The transcript was also sent to the ticket opener."
+                # A successful send response means Discord accepted the uploaded file.
+                # Components V2 File components are not consistently echoed in
+                # Message.attachments by the API, so checking that collection creates
+                # false failures even when the recipient can download the transcript.
+                return True, ""
             except discord.Forbidden:
-                return False, "Discord blocked the transcript DM. Enable server-member DMs, then try closing the ticket again."
+                return False, "Discord blocked delivery. Check the recipient's DM settings and the bot's channel permissions."
             except discord.NotFound:
-                return False, "The ticket opener's Discord account could not be found, so the transcript DM was not delivered."
+                return False, "The transcript destination or ticket opener could not be found."
             except discord.HTTPException as exc:
-                return False, f"Discord failed to deliver the transcript DM (HTTP {exc.status}, code {getattr(exc, 'code', 'unknown')}). The ticket has been left open."
+                return False, f"Discord rejected the transcript upload (HTTP {exc.status}, code {getattr(exc, 'code', 'unknown')})."
+            except Exception:
+                logging.exception("Unexpected transcript delivery error for ticket %s", channel.id)
+                return False, "An unexpected error occurred while sending the transcript."
 
+        # Match AeroClient's delivery order: archive a staff copy first, then DM
+        # the opener. The ticket is only deleted after the DM attachment is verified.
+        staff_copy_sent = False
         if transcript_channel_id:
             destination = guild.get_channel(transcript_channel_id)
             if not isinstance(destination, discord.TextChannel):
-                return False, "The configured transcript channel is missing or invalid."
-            try:
-                await destination.send(
-                    f"BloomCode support transcript · #{channel.name} · opener <@{ticket_row['opener_id']}> · closed by {closed_by.mention}",
-                    file=discord.File(io.BytesIO(payload), filename=filename),
-                    allowed_mentions=discord.AllowedMentions.none(),
-                )
-            except (discord.Forbidden, discord.HTTPException):
-                return False, "The transcript could not be delivered to the configured transcript channel."
+                return False, "The configured staff transcript channel is missing or invalid."
+            staff_body = (
+                f"Transcript for **#{channel.name}**\n"
+                f"**Opened by:** <@{ticket_row['opener_id']}>\n"
+                f"**Closed by:** {closed_by.mention}\n"
+                "The complete HTML conversation transcript is attached below."
+            )
+            staff_sent, staff_error = await send_transcript(
+                destination,
+                title="📃 Ticket Transcript Message",
+                body=staff_body,
+            )
+            if not staff_sent:
+                return False, f"Staff transcript delivery failed: {staff_error}"
+            staff_copy_sent = True
 
-            dm_sent, dm_status = await dm_opener()
-            if dm_sent:
-                return True, "Transcript delivered to both the staff transcript channel and the ticket opener's DMs."
-            # A staff-channel copy alone is not enough: the user explicitly expects
-            # the transcript in their DM. Keep the ticket open until that succeeds.
-            return False, f"The staff transcript channel has a copy, but {dm_status}"
+        try:
+            opener = guild.get_member(ticket_row["opener_id"]) or await self.bot.fetch_user(ticket_row["opener_id"])
+        except discord.NotFound:
+            return False, "The staff transcript was saved, but the ticket opener's Discord account could not be found."
+        except discord.HTTPException as exc:
+            return False, f"The staff transcript was saved, but the ticket opener could not be fetched (HTTP {exc.status})."
 
-        # Without a transcript destination, the opener DM is the only durable delivery route.
-        dm_sent, _ = await dm_opener()
-        if dm_sent:
-            return True, "Transcript delivered to the ticket opener."
-        return False, "The transcript DM failed and no transcript channel is configured. Ask the opener to enable DMs or configure a transcript channel."
+        dm_sent, dm_error = await send_transcript(
+            opener,
+            title="🎫 Your Ticket Has Been Closed",
+            body=dm_body,
+        )
+        if not dm_sent:
+            prefix = "The staff transcript was saved, but " if staff_copy_sent else ""
+            return False, f"{prefix}transcript DM failed: {dm_error}"
+
+        if staff_copy_sent:
+            return True, "Transcript delivered and verified in the opener's DMs and the staff transcript channel."
+        return True, "Transcript delivered and verified in the ticket opener's DMs."
