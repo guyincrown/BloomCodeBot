@@ -454,26 +454,36 @@ class Community(commands.Cog):
                     member_number=member.guild.member_count or member.guild._member_count or 1,
                     avatar_bytes=avatar_bytes,
                 )
+                def channel_mention(slug: str) -> str:
+                    # Match channels named either "rules" or "┃rules" and
+                    # render a real Discord channel mention instead of plain text.
+                    for text_channel in member.guild.text_channels:
+                        normalized = re.sub(r"^[^a-z0-9]+", "", text_channel.name.casefold())
+                        if normalized == slug.casefold():
+                            return text_channel.mention
+                    return f"#┃{slug}"
+
                 body = (
-                    f"# welcome to bloomcode <3\n"
+                    "# welcome to bloomcode <3\n\n"
                     f"hey {member.mention}, glad you're here!\n\n"
-                    "bloomcode is a free android ide, so you can write, run and ship code right from your phone. "
-                    "real editor, built-in terminal, git + github, and node / discord.js bots through termux.\n\n"
-                    "it's an indie app and a small community, so keep it chill and we'll all get along.\n\n"
-                    "**start here**\n"
-                    "read first → #┃rules\n"
-                    "say hi → #┃introductions\n"
-                    "grab the app → #┃downloads\n"
-                    "stuck? → #┃code-help\n"
-                    "found a bug → #┃bug-reports\n"
-                    "got an idea → #┃feature-requests\n"
-                    "show off your stuff → #┃showcase\n"
-                    "hang out → #┃general\n"
-                    "need staff → #┃create-ticket\n\n"
-                    "**links**\n"
+                    "welcome to bloomcode — a free android ide built to bring development right to your phone. "
+                    "write, run and ship code with a real editor, built-in terminal, git + github integration, "
+                    "and support for node and discord.js bots through termux.\n\n"
+                    "we're an indie project with a growing community. whether you're here to learn, get help, "
+                    "share your projects, exchange ideas, or simply hang out, there's a place for you here. "
+                    "keep things respectful, help each other out, and enjoy your time here.\n\n"
+                    "**getting started**\n\n"
+                    f"start by reading {channel_mention('rules')} and introducing yourself in "
+                    f"{channel_mention('introductions')}. grab the app from {channel_mention('downloads')}, "
+                    f"get help in {channel_mention('code-help')}, report issues in "
+                    f"{channel_mention('bug-reports')}, or share your suggestions in "
+                    f"{channel_mention('feature-requests')}. built something cool? show it off in "
+                    f"{channel_mention('showcase')}, hang out in {channel_mention('general')}, or reach "
+                    f"the staff through {channel_mention('create-ticket')}.\n\n"
+                    "**explore bloomcode**\n\n"
                     "[website](https://bloomcodeapp.vercel.app) · "
                     "[download](https://github.com/guyincrown/BloomCode/releases/latest) · "
-                    "[source](https://github.com/guyincrown/BloomCode) · "
+                    "[source code](https://github.com/guyincrown/BloomCode) · "
                     "[meet the dev](https://crownwtf.vercel.app)\n\n"
                     "now go build something real.\n"
                     "-# made with <3"
