@@ -284,6 +284,17 @@ class Community(commands.Cog):
             return await interaction.response.send_message("Footer must be 2048 characters or fewer.", ephemeral=True)
 
         chosen_mode = mode.value if mode else "v2"
+        embed_color = None
+        if chosen_mode == "embed" and color:
+            raw_color = color.strip().removeprefix("#")
+            if not re.fullmatch(r"[0-9A-Fa-f]{6}", raw_color):
+                return await interaction.response.send_message(
+                    "Color must be a six-digit hex value, such as `#5865F2`.", ephemeral=True,
+                )
+            embed_color = discord.Colour(int(raw_color, 16))
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
         files: list[discord.File] = []
         try:
             image_file = await self._image_attachment(image, "image") if image else None
@@ -299,54 +310,55 @@ class Community(commands.Cog):
             if chosen_mode == "v2":
                 heading = discord.utils.escape_markdown(safe_title) if safe_title else ""
                 view = v2_view(heading, safe_description)
-                await interaction.response.send_message(
+                media = [
+                    discord.MediaGalleryItem(media=f"attachment://{attachment.filename}")
+                    for attachment in (image_file, thumbnail_file)
+                    if attachment is not None
+                ]
+                if media:
+                    view.add_item(discord.ui.MediaGallery(*media))
+
+                await interaction.channel.send(
                     view=view,
                     files=files or None,
                     allowed_mentions=discord.AllowedMentions.none(),
                 )
-                return
+            else:
+                rich_embed = discord.Embed(
+                    title=safe_title,
+                    description=safe_description,
+                    colour=embed_color,
+                )
+                if footer:
+                    rich_embed.set_footer(text=redact_sensitive(footer))
+                if image_file:
+                    rich_embed.set_image(url=f"attachment://{image_file.filename}")
+                if thumbnail_file:
+                    rich_embed.set_thumbnail(url=f"attachment://{thumbnail_file.filename}")
 
-            embed_color = None
-            if color:
-                raw_color = color.strip().removeprefix("#")
-                if not re.fullmatch(r"[0-9A-Fa-f]{6}", raw_color):
-                    return await interaction.response.send_message(
-                        "Color must be a six-digit hex value, such as `#5865F2`.", ephemeral=True,
-                    )
-                embed_color = discord.Colour(int(raw_color, 16))
+                await interaction.channel.send(
+                    embed=rich_embed,
+                    files=files or None,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
 
-            rich_embed = discord.Embed(
-                title=safe_title,
-                description=safe_description,
-                colour=embed_color,
-            )
-            if footer:
-                rich_embed.set_footer(text=redact_sensitive(footer))
-            if image_file:
-                rich_embed.set_image(url=f"attachment://{image_file.filename}")
-            if thumbnail_file:
-                rich_embed.set_thumbnail(url=f"attachment://{thumbnail_file.filename}")
-
-            await interaction.response.send_message(
-                embed=rich_embed,
-                files=files or None,
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
+            await interaction.edit_original_response(content="Embed published anonymously.")
         except ValueError as error:
-            await interaction.response.send_message(str(error), ephemeral=True)
+            await interaction.edit_original_response(content=str(error))
         except discord.Forbidden:
-            if not interaction.response.is_done():
-                await interaction.response.send_message("I cannot publish in this channel.", ephemeral=True)
+            await interaction.edit_original_response(content="I cannot publish in this channel.")
         except discord.HTTPException:
-            if not interaction.response.is_done():
-                await interaction.response.send_message("Discord could not publish that message.", ephemeral=True)
+            await interaction.edit_original_response(content="Discord could not publish that message.")
+        finally:
+            for file in files:
+                file.close()
 
     @staticmethod
     async def _image_attachment(attachment: discord.Attachment, label: str) -> discord.File:
         content_type = attachment.content_type or ""
         if not content_type.lower().startswith("image/"):
             raise ValueError(f"The {label} attachment must be an image file.")
-        return await attachment.to_file()
+        return await attachment.to_file(filename=f"{label}-{attachment.filename}")
 
     @commands.hybrid_command(name="say", description="Send a message as BloomCode Bot.")
     @commands.has_permissions(manage_messages=True)
