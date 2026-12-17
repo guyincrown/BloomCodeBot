@@ -308,15 +308,33 @@ class Community(commands.Cog):
             safe_title = redact_sensitive(title.strip()) if title and title.strip() else None
 
             if chosen_mode == "v2":
-                heading = discord.utils.escape_markdown(safe_title) if safe_title else ""
-                view = v2_view(heading, safe_description)
-                media = [
-                    discord.MediaGalleryItem(media=f"attachment://{attachment.filename}")
-                    for attachment in (image_file, thumbnail_file)
-                    if attachment is not None
-                ]
-                if media:
-                    view.add_item(discord.ui.MediaGallery(*media))
+                # Components V2 layout: large image first, divider, then the
+                # message text. The optional thumbnail is the Section accessory
+                # so Discord renders it compactly at the upper-right of the text.
+                view = discord.ui.LayoutView(timeout=None)
+                content = f"# {discord.utils.escape_markdown(safe_title)}\n{safe_description}" if safe_title else safe_description
+                content = content[:4000]
+                components = []
+
+                if image_file:
+                    components.append(discord.ui.MediaGallery(
+                        discord.MediaGalleryItem(media=f"attachment://{image_file.filename}")
+                    ))
+                    components.append(discord.ui.Separator())
+
+                text_display = discord.ui.TextDisplay(content)
+                if thumbnail_file:
+                    text_section = discord.ui.Section(
+                        text_display,
+                        accessory=discord.ui.Thumbnail(
+                            media=f"attachment://{thumbnail_file.filename}"
+                        ),
+                    )
+                    components.append(text_section)
+                else:
+                    components.append(text_display)
+
+                view.add_item(discord.ui.Container(*components))
 
                 await interaction.channel.send(
                     view=view,
