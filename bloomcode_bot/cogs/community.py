@@ -12,6 +12,7 @@ from discord.ext import commands
 from ..checks import send_log
 from ..security import redact_sensitive
 from ..views import TicketPanelView, v2_view
+from ..services.welcome_image import create_welcome_image
 
 
 INVITE_RE = re.compile(r"(?:discord\.gg/|discord(?:app)?\.com/invite/)([A-Za-z0-9-]+)", re.I)
@@ -438,14 +439,57 @@ class Community(commands.Cog):
         channel = member.guild.get_channel(cfg.get("welcome_channel_id") or 0)
         if isinstance(channel, discord.TextChannel):
             try:
-                await channel.send(view=v2_view(
-                    "Welcome to BloomCode",
-                    f"Welcome {member.mention}! This is the community for the BloomCode Android IDE.\n\n"
-                    "Get help with the editor, Termux, GitHub and Discord Rich Presence. "
-                    "Please keep tokens and private credentials out of public channels.\n\n"
-                    f"Member count: {member.guild.member_count}",
+                from io import BytesIO
+                from discord.ui import Container, LayoutView, MediaGallery, Separator, TextDisplay
+
+                avatar_bytes = None
+                try:
+                    avatar_bytes = await member.display_avatar.with_size(256).read()
+                except (discord.HTTPException, OSError):
+                    pass
+
+                username = member.display_name
+                banner = create_welcome_image(
+                    username=username,
+                    member_number=member.guild.member_count or member.guild._member_count or 1,
+                    avatar_bytes=avatar_bytes,
+                )
+                body = (
+                    f"# welcome to bloomcode <3\n"
+                    f"hey {member.mention}, glad you're here!\n\n"
+                    "bloomcode is a free android ide, so you can write, run and ship code right from your phone. "
+                    "real editor, built-in terminal, git + github, and node / discord.js bots through termux.\n\n"
+                    "it's an indie app and a small community, so keep it chill and we'll all get along.\n\n"
+                    "**start here**\n"
+                    "read first → #┃rules\n"
+                    "say hi → #┃introductions\n"
+                    "grab the app → #┃downloads\n"
+                    "stuck? → #┃code-help\n"
+                    "found a bug → #┃bug-reports\n"
+                    "got an idea → #┃feature-requests\n"
+                    "show off your stuff → #┃showcase\n"
+                    "hang out → #┃general\n"
+                    "need staff → #┃create-ticket\n\n"
+                    "**links**\n"
+                    "[website](https://bloomcodeapp.vercel.app) · "
+                    "[download](https://github.com/guyincrown/BloomCode/releases/latest) · "
+                    "[source](https://github.com/guyincrown/BloomCode) · "
+                    "[meet the dev](https://crownwtf.vercel.app)\n\n"
+                    "now go build something real.\n"
+                    "-# made with <3"
+                )
+                view = LayoutView(timeout=None)
+                view.add_item(Container(
+                    MediaGallery(discord.MediaGalleryItem(media="attachment://bloomcode-welcome.png")),
+                    Separator(),
+                    TextDisplay(body),
                 ))
-            except discord.HTTPException:
+                await channel.send(
+                    file=discord.File(BytesIO(banner), filename="bloomcode-welcome.png"),
+                    view=view,
+                    allowed_mentions=discord.AllowedMentions(users=[member], roles=False, everyone=False),
+                )
+            except (discord.HTTPException, OSError, ValueError):
                 pass
         await send_log(member.guild, self.bot.db, "Member joined", f"{member.mention} joined the BloomCode community.")
 
