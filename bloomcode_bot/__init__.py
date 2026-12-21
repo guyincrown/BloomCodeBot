@@ -1,0 +1,1 @@
+"""BloomCode community Discord bot."""
