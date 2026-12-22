@@ -51,6 +51,7 @@ Hybrid commands are registered as both `?prefix` and `/slash` forms where approp
 - **Moderation:** `warn`, `warnings`, `timeout`, `kick`, `ban`, `unban`, `purge`, `lock`, `unlock`, `slowmode`, `role`
 - **Community:** `welcome`, `goodbye`, `autorole`, `ticket-panel`, `feedback`, `showcase`, `announce`, `partner`, `partners`, `partner-review`
 - **Protection:** `antinuke`, `trust`, `automod`
+- **Direct messages (slash only):** `/dm` sends text, a traditional embed or Components v2 to one `user` or `all_members`. Needs Manage Messages; `all_members` also needs Manage Server and a confirmation click.
 
 `?panel` and `/panel` open the same staff control centre; the slash response is ephemeral. The prefix message is public, but every component action independently requires Manage Server or Administrator and sensitive responses are ephemeral.
 

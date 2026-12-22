@@ -33,7 +33,7 @@ class General(commands.Cog):
         body = (
             "**General**\n`?info` · `/info` · `?help` · `/help` · `?ping` · `/ping` · `?panel` · `/panel`\n\n"
             "**Moderation**\n`warn` · `warnings` · `timeout` · `kick` · `ban` · `unban` · `purge` · `lock` · `unlock` · `slowmode`\n\n"
-            "**Community**\n`welcome` · `goodbye` · `autorole` · `ticket-panel` · `feedback` · `showcase` · `announce` · `partner` · `partners` · `partner-review`\n\n"
+            "**Community**\n`welcome` · `goodbye` · `autorole` · `ticket-panel` · `feedback` · `showcase` · `announce` · `partner` · `partners` · `partner-review` · `/dm`\n\n"
             "**Protection**\n`antinuke` · `automod` · `trust`\n\n"
             "**Project links**\n"
             "Website: https://guyincrown.github.io/BloomCode\n"

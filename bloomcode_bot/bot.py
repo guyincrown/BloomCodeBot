@@ -39,6 +39,7 @@ class BloomCodeBot(commands.Bot):
             "bloomcode_bot.cogs.general",
             "bloomcode_bot.cogs.moderation",
             "bloomcode_bot.cogs.community",
+            "bloomcode_bot.cogs.dm",
             "bloomcode_bot.cogs.protection",
             "bloomcode_bot.cogs.logging",
         ]
