@@ -17,7 +17,7 @@ from .security import redact_sensitive
 INFO_SECTIONS = {
     "overview": (
         "BloomCode at a glance",
-        "BloomCode is an Android coding IDE built with Kotlin and Jetpack Compose. The supplied Android project identifies package `com.bloomcode.ide`; its current Gradle source reports version 1.0.11 (versionCode 12). This Discord bot is a separate community service, not part of the Android app.",
+        "BloomCode is a code editor and IDE for Android, Windows and iOS, with Git and GitHub tools, the BotForge visual bot builder and Discord Rich Presence. Latest release: 1.0.3 (source is at 1.0.4). Features differ between platforms.",
     ),
     "editor": (
         "Code editor",
@@ -61,7 +61,7 @@ INFO_SECTIONS = {
     ),
     "hub": (
         "GitHub Hub and roadmap",
-        "Hub Phase 1 source includes GitHub Device Flow/token sign-in, repository browsing/editing, branches and pull requests, Actions runs/jobs/logs, Pages, Releases, Actions secrets, code search, TODO-to-issue and notifications/offline commit queue. In `HubScreen.kt`, the Bot and Server sections fall through to a 'not built yet' placeholder. Bot hosting is Phase 2 and not built; hunk staging, conflict resolver and diff review are Phase 3 and not built. This Discord bot is not an in-app hosting integration.",
+        "The Android Hub includes GitHub sign-in, repositories, pull requests, Actions, Pages, Releases, secrets, code search, TODO-to-issue, profiles, and Bot and Server sections. Not yet built: hunk staging, conflict resolver and diff review.",
     ),
     "security": (
         "Secret Guard",
@@ -72,20 +72,28 @@ INFO_SECTIONS = {
         "The source contains a Rich Presence engine, settings, privacy composition and a native Discord Social SDK bridge for IDE, terminal, GitHub and build activity. The RPC setup document explicitly says the shipped native code path has not been run against a Discord client and that display is not verified on a device. The app README also lists background idle presence as not yet built. Treat live presence as unverified until tested on-device.",
     ),
     "profiles": (
-        "Profiles — source status",
-        "The supplied source contains `ProfileScreen.kt` and `ProfileStore`, with code for local profile creation, switching and editing, profile-specific settings and optional Google sign-in. HubScreen routes to the Profile section. However, the same app README also lists profiles as 'not yet built' in its Hub status note. The code is present, but the README is internally inconsistent; verify the exact release build before treating this as a shipped feature.",
+        "Profiles",
+        "Keep several local profiles, each with its own settings and GitHub login. No account is needed; Google sign-in is optional.",
     ),
     "backups": (
-        "Backups — source status",
-        "The source contains `BackupManager`, `BackupWorker` and backup/restore controls in `ProfileScreen.kt`: ZIP backup/restore, optional passphrase-encrypted secrets and Google Drive backup code. The app README also lists backups as 'not yet built' in its Hub status note, so release status is inconsistent. The README says Google sign-in/Drive backup works only in the release build with its registered SHA-1; debug builds fail OAuth error 10, and Google cloud backups never include secrets.",
+        "Backups",
+        "Back up to a zip file, or to Google Drive with optional Google sign-in (release builds only; Google sign-in may be limited to test users). Google backups never include secrets.",
     ),
     "limitations": (
         "Documented limitations",
-        "The app README states: files over 2 MB and binary files are not opened in the editor; highlighting is skipped above 200k characters; there is no code folding, debugger or LSP. Python/Java/C/C++/Kotlin runtimes are not shipped; JavaScript execution uses Termux and HTML is previewed in WebView. Bot hosting and several advanced Git workflows are not built. The README contains conflicting status notes for profiles/backups, which are described separately in this information menu.",
+        "Files over 2 MB and binary files do not open in the editor, and highlighting stops above 200k characters. No code folding, debugger or LSP. Python, Java, C/C++ and Kotlin runtimes are not shipped. Discord Rich Presence may still need testing on your device.",
+    ),
+    "botforge": (
+        "BotForge",
+        "BotForge is the visual Discord bot builder inside BloomCode. Build slash and prefix commands, events and embeds with a live preview, then edit the same project in the editor. BotForge Live checks your token and can push the project to GitHub for hosting on a service such as Wispbyte. BloomCode does not host bots itself.",
+    ),
+    "platforms": (
+        "Windows and iOS",
+        "Windows: download the latest release and run it. iOS: sideload the .ipa with AltStore, Sideloadly or SideStore. iOS has no Termux or Node/npm; JavaScript runs in JavaScriptCore, and Git works through the GitHub API.",
     ),
     "links": (
         "Official project links",
-        "Website: https://guyincrown.github.io/BloomCode\nAndroid repository: https://github.com/guyincrown/BloomCode\nCommunity invite: https://discord.gg/a5MYaZCCdk\nDeveloper credit in the supplied app README: guyincrown (or isdivreal).",
+        "Website: https://bloomcodeapp.vercel.app\nDownloads: https://github.com/guyincrown/BloomCode/releases/latest\nRepository: https://github.com/guyincrown/BloomCode\nCommunity: https://discord.gg/4VjEtj9Jtj\nDeveloper: guyincrown (isdivreal)",
     ),
 }
 
@@ -198,12 +206,12 @@ class InfoView(LayoutView):
         title, body = INFO_SECTIONS.get(selected, INFO_SECTIONS["overview"])
         self.add_item(Container(
             compact_display(
-                f"# BloomCode\nAn Android coding IDE and its developer community.\n\n"
+                f"# BloomCode\nA coding IDE for Android, Windows and iOS, and its developer community.\n\n"
                 f"**{title}**\n{body}\n\n"
                 "**Project links**\n"
-                "[Website](https://guyincrown.github.io/BloomCode) · "
-                "[Android repository](https://github.com/guyincrown/BloomCode) · "
-                "[Discord](https://discord.gg/a5MYaZCCdk)"
+                "[Website](https://bloomcodeapp.vercel.app) · "
+                "[Repository](https://github.com/guyincrown/BloomCode) · "
+                "[Discord](https://discord.gg/4VjEtj9Jtj)"
             ),
             ActionRow(InfoSelect()),
         ))
@@ -545,7 +553,7 @@ class TicketPanelView(LayoutView):
         self.add_item(Container(
             compact_display(
                 "# 🎫 BloomCode Support\n"
-                "Open a private support ticket for the Android IDE, editor, Termux runtime, Git/GitHub workflows, "
+                "Open a private support ticket for BloomCode (Android, Windows or iOS), BotForge, editor, Termux runtime, Git/GitHub workflows, "
                 "project tools, Rich Presence, bug reports or feature requests.\n\n"
                 "Choose the closest category in the next step. Do not include passwords, access tokens, private keys or `.env` contents."
             ),
@@ -578,7 +586,7 @@ class TicketOpenButton(Button):
 class TicketDetailsModal(Modal):
     CATEGORIES = [
         ("General Support", "General questions about BloomCode or the community."),
-        ("Bug Reports", "Report reproducible problems in the Android app."),
+        ("Bug Reports", "Report reproducible problems in the BloomCode app."),
         ("Feature Requests", "Suggest a product improvement."),
         ("Termux / Runtime", "Node.js, Python, Termux setup or execution workflow."),
         ("Git & GitHub", "Git operations, repositories, Actions, Pages or Releases."),

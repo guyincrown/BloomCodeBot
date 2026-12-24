@@ -16,7 +16,7 @@ from ..services.welcome_image import create_welcome_image
 
 
 INVITE_RE = re.compile(r"(?:discord\.gg/|discord(?:app)?\.com/invite/)([A-Za-z0-9-]+)", re.I)
-ALLOWED_INVITES = {"a5MYaZCCdk"}  # Official BloomCode community invite
+ALLOWED_INVITES = {"4VjEtj9Jtj"}  # Official BloomCode community invite
 
 
 class Community(commands.Cog):
@@ -466,8 +466,8 @@ class Community(commands.Cog):
                 body = (
                     "# Welcome to BloomCode <3\n\n"
                     f"Hey {member.mention}, glad you're here!\n\n"
-                    "Welcome to BloomCode — a free Android IDE that brings development straight to your phone. "
-                    "Write, run, and ship code with a full-featured editor, built-in terminal, Git and GitHub "
+                    "Welcome to BloomCode — a free IDE for Android, Windows and iOS. "
+                    "Write, run, and ship code with a full-featured editor, built-in terminal, BotForge, Git and GitHub "
                     "integration, and support for running Node.js and Discord.js bots through Termux.\n\n"
                     "We're an indie project with a growing community. Whether you're here to learn, ask questions, "
                     "share something you've built, exchange ideas, or simply meet other developers, you're in the "

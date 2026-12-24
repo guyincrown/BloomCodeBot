@@ -1,6 +1,6 @@
 # BloomCode Bot
 
-A standalone Python Discord bot for the BloomCode Android IDE community. This project is independent of the Android application and uses `discord.py`, SQLite, hybrid prefix/slash commands and Discord Components V2.
+A standalone Python Discord bot for the BloomCode community (Android, Windows and iOS). This project is independent of the Android application and uses `discord.py`, SQLite, hybrid prefix/slash commands and Discord Components V2.
 
 ## Project identity
 
@@ -9,16 +9,16 @@ A standalone Python Discord bot for the BloomCode Android IDE community. This pr
 - **Language:** Python 3.11+
 - **Discord library:** `discord.py >= 2.6.4, < 3.0`
 - **Database:** SQLite (`data/bloomcode.sqlite3`)
-- **Website:** https://guyincrown.github.io/BloomCode
-- **Android repository:** https://github.com/guyincrown/BloomCode
-- **Community invite:** https://discord.gg/a5MYaZCCdk
+- **Website:** https://bloomcodeapp.vercel.app
+- **Repository:** https://github.com/guyincrown/BloomCode
+- **Community invite:** https://discord.gg/4VjEtj9Jtj
 - **Developer credit in the supplied app README:** guyincrown (or isdivreal)
 
 The bot was built from the supplied Python starter archive, using the separate TypeScript/Discord.js reference archive for architecture and the supplied BloomCode Android source archive for product identity. The Android project was inspected only; it is not included or modified here.
 
 ## Verified BloomCode product information
 
-The supplied Android Gradle configuration identifies package `com.bloomcode.ide`, version name `1.0.11` and version code `12`.
+The supplied Android Gradle configuration identifies package `com.bloomcode.ide`, version name `1.0.4`.
 
 The supplied Android source documents or implements:
 
@@ -35,9 +35,9 @@ Language support is not equivalent to runtime support. The app README lists synt
 
 **Source-status caveats:**
 
-- The source contains a Profile screen/store and backup/restore code (`ProfileScreen.kt`, `Profiles.kt`, `BackupManager.kt`, `BackupWorker.kt`), but the app README also lists profiles and backups as "not yet built" in its Hub status note. The documentation is internally inconsistent, so the bot labels their release status as unclear rather than guaranteeing availability.
 - Rich Presence engine/settings/native SDK code is present, but `docs/DISCORD_RPC.md` says the native code path has not been run against a Discord client and that display is unverified on a device. Background idle presence is also listed as not yet built in the app README.
-- In `HubScreen.kt`, the Bot and Server sections currently fall through to a "not built yet" placeholder. Bot hosting is Phase 2 and not built. Hunk staging, conflict resolver and diff review are Phase 3 and not built.
+- Profiles, backups and the Hub's Bot and Server sections are implemented in the Android source. Hunk staging, conflict resolver and diff review are not built.
+- Latest published release found on 24 Dec 2026: 1.0.3. The source is at 1.0.4.
 
 The bot's `/info` and `?info` command presents these details in a select-menu information centre. It does not claim that unsupported runtimes, bot hosting or unverified integrations are shipped.
 

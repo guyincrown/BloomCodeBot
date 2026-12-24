@@ -36,9 +36,9 @@ class General(commands.Cog):
             "**Community**\n`welcome` · `goodbye` · `autorole` · `ticket-panel` · `feedback` · `showcase` · `announce` · `partner` · `partners` · `partner-review` · `/dm`\n\n"
             "**Protection**\n`antinuke` · `automod` · `trust`\n\n"
             "**Project links**\n"
-            "Website: https://guyincrown.github.io/BloomCode\n"
-            "Android repository: https://github.com/guyincrown/BloomCode\n"
-            "Community: https://discord.gg/a5MYaZCCdk"
+            "Website: https://bloomcodeapp.vercel.app\n"
+            "Repository: https://github.com/guyincrown/BloomCode\n"
+            "Community: https://discord.gg/4VjEtj9Jtj"
         )
         await ctx.send(view=v2_view("BloomCode Bot · Commands", body), ephemeral=ctx.interaction is not None)
 
